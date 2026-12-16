@@ -22,6 +22,7 @@ export default function ShowcasePlaza() {
   const [syncStatus, setSyncStatus] = useState({ mode: 'local', label: '連線中...' });
   const [focusedRobot, setFocusedRobot] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [hudMenuOpen, setHudMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
   const [theme, setTheme] = useState('day'); // 'day' | 'night'
 
@@ -193,38 +194,55 @@ export default function ShowcasePlaza() {
       />
 
       <header className="hud-header">
-        <div className="brand-card">
-          <div className="brand-kicker">INTERDISCIPLINARY MEDIA DESIGN · FINAL SHOWCASE</div>
-          <h1 className="brand-title">A USEFULL TOOL</h1>
-          <div className="brand-meta">
-            <span className="meta-pill">
-              <span className="meta-label">場上機器人</span>
-              <strong>{robotCount}</strong>
+        <div className={`brand-card${hudMenuOpen ? ' is-expanded' : ''}`}>
+          <button
+            className="brand-toggle-row"
+            type="button"
+            aria-expanded={hudMenuOpen}
+            aria-controls="hud-status-menu"
+            title={hudMenuOpen ? '收合狀態選單' : '展開狀態與視角選單'}
+            onClick={() => setHudMenuOpen((prev) => !prev)}
+          >
+            <div className="brand-titles">
+              <div className="brand-kicker">INTERDISCIPLINARY MEDIA DESIGN · FINAL SHOWCASE</div>
+              <h1 className="brand-title">A USEFULL TOOL</h1>
+            </div>
+            <span className="brand-chevron" aria-hidden="true">
+              ▾
             </span>
-            <span className="meta-pill online-pill" title="目前同時在線上的人數">
-              <span className="online-dot" aria-hidden="true" />
-              <span className="meta-label">線上</span>
-              <strong>{onlineCount} 人</strong>
-            </span>
-            <span
-              className={`sync-badge${syncStatus.mode === 'supabase' || syncStatus.mode === 'server-api'
-                ? ' is-cloud'
-                : ''
-                }`}
-              title="資料庫連線狀態"
-            >
-              <span className="sync-dot" />
-              <span>{syncStatus.label}</span>
-            </span>
-            <button
-              className="icon-text-btn"
-              type="button"
-              title="重置為 45° 俯視視角"
-              onClick={handleResetCamera}
-            >
-              重置視角
-            </button>
-          </div>
+          </button>
+
+          {hudMenuOpen && (
+            <div id="hud-status-menu" className="brand-meta">
+              <span className="meta-pill">
+                <span className="meta-label">場上機器人</span>
+                <strong>{robotCount}</strong>
+              </span>
+              <span className="meta-pill online-pill" title="目前同時在線上的人數">
+                <span className="online-dot" aria-hidden="true" />
+                <span className="meta-label">線上</span>
+                <strong>{onlineCount} 人</strong>
+              </span>
+              <span
+                className={`sync-badge${syncStatus.mode === 'supabase' || syncStatus.mode === 'server-api'
+                  ? ' is-cloud'
+                  : ''
+                  }`}
+                title="資料庫連線狀態"
+              >
+                <span className="sync-dot" />
+                <span>{syncStatus.label}</span>
+              </span>
+              <button
+                className="icon-text-btn"
+                type="button"
+                title="重置為 45° 俯視視角"
+                onClick={handleResetCamera}
+              >
+                重置視角
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
