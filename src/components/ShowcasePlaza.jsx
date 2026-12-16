@@ -221,23 +221,22 @@ export default function ShowcasePlaza() {
       <header className="hud-header">
         <div className="brand-card">
           <div className="brand-kicker">INTERDISCIPLINARY MEDIA DESIGN · FINAL SHOWCASE</div>
-          <h1 className="brand-title">跨領域媒材整合程式設計</h1>
+          <h1 className="brand-title">A USEFULL TOOL</h1>
           <div className="brand-meta">
             <span className="meta-pill">
               <span className="meta-label">場上機器人</span>
               <strong>{robotCount}</strong>
             </span>
-            <span className="meta-pill online-pill" title="目前同時在線上逛展的人數">
+            <span className="meta-pill online-pill" title="目前同時在線上的人數">
               <span className="online-dot" aria-hidden="true" />
-              <span className="meta-label">線上逛展</span>
+              <span className="meta-label">線上</span>
               <strong>{onlineCount} 人</strong>
             </span>
             <span
-              className={`sync-badge${
-                syncStatus.mode === 'supabase' || syncStatus.mode === 'server-api'
-                  ? ' is-cloud'
-                  : ''
-              }`}
+              className={`sync-badge${syncStatus.mode === 'supabase' || syncStatus.mode === 'server-api'
+                ? ' is-cloud'
+                : ''
+                }`}
               title="資料庫連線狀態"
             >
               <span className="sync-dot" />
