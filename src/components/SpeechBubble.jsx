@@ -108,6 +108,8 @@ export default function SpeechBubble({ robot, onClose }) {
 
       {/* 下方卡片：等寬 16:9 網頁即時預覽視窗 ＋ 前往按鈕 */}
       <section className="preview-monitor-card" aria-label="作品網頁即時預覽">
+        {/* 手機版左右並排時指向頭頂上方機器人的小尖角 */}
+        <div className="monitor-tail-top" aria-hidden="true" />
         <div className="monitor-header">
           <span className="monitor-label">網頁即時預覽</span>
         </div>

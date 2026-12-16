@@ -708,19 +708,21 @@ export class PlazaEngine {
     if (this._tmpHoriz.lengthSq() < 0.01) this._tmpHoriz.set(1, 0, 1);
     this._tmpHoriz.normalize();
 
-    const camDist = 6.7;
-    const camHeight = 3.85;
-    // 桌機版將鏡頭僅微幅右移，讓機器人與右側預覽視窗作為一個整體凝聚在畫面中央
-    const rightShift = window.innerWidth > 860 ? 0.72 : 0;
+    const isMobilePortrait = window.innerWidth <= 720;
+    const camDist = isMobilePortrait ? 9.0 : 6.7;
+    const camHeight = isMobilePortrait ? 4.45 : 3.85;
+    // 桌機版微幅右移讓機器人與右側雙卡居中；手機直立版將機器人置於標題列與下方雙卡之間的最佳黃金位置
+    const rightShift = isMobilePortrait ? 0 : 0.72;
     const rightX = this._tmpHoriz.z * rightShift;
     const rightZ = -this._tmpHoriz.x * rightShift;
+    const lookY = isMobilePortrait ? 0.55 : 1.32;
 
     this._tmpTargetPos.set(
       robotPos.x + this._tmpHoriz.x * camDist + rightX,
       camHeight,
       robotPos.z + this._tmpHoriz.z * camDist + rightZ
     );
-    this._tmpTargetLook.set(robotPos.x + rightX, 1.32, robotPos.z + rightZ);
+    this._tmpTargetLook.set(robotPos.x + rightX, lookY, robotPos.z + rightZ);
     this._startCameraTransition(this._tmpTargetPos, this._tmpTargetLook);
 
     if (this.onFocusChange) {

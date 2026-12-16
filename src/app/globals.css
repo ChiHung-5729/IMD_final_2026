@@ -528,6 +528,10 @@ html[data-theme='dark'] .online-dot {
   gap: 8px;
 }
 
+.monitor-tail-top {
+  display: none;
+}
+
 .monitor-label {
   font-size: 12px;
   font-weight: 700;
@@ -1056,14 +1060,17 @@ html[data-theme='dark'] .toast {
 
   .focus-cards-stack {
     top: auto;
-    right: 12px;
-    left: 12px;
-    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    right: 10px;
+    left: 10px;
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
     width: auto;
     max-width: none;
-    max-height: 70dvh;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
+    max-height: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    align-items: stretch;
+    overflow: visible;
     transform: translateY(18px);
   }
 
@@ -1071,7 +1078,78 @@ html[data-theme='dark'] .toast {
     transform: translateY(0);
   }
 
+  .robot-speech-bubble,
+  .preview-monitor-card {
+    padding: 10px 11px 11px;
+    border-radius: 14px;
+    box-shadow: 3px 3px 0px var(--border);
+    min-width: 0;
+  }
+
+  .robot-speech-bubble {
+    display: flex;
+    flex-direction: column;
+    max-height: 35dvh;
+  }
+
+  .bubble-title {
+    margin: 5px 0 4px;
+    font-size: 13.5px;
+    line-height: 1.3;
+  }
+
+  .bubble-desc {
+    font-size: 11.5px;
+    line-height: 1.5;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .preview-monitor-card {
+    justify-content: space-between;
+    gap: 7px;
+  }
+
+  .monitor-label {
+    font-size: 11px;
+  }
+
+  .web-preview-hint {
+    font-size: 9.5px;
+    line-height: 1.35;
+  }
+
+  .btn-visit {
+    padding: 7px 8px;
+    font-size: 12px;
+  }
+
+  /* 手機版兩張卡片頂部朝上指向機器人的漫畫小尖角（呼應手繪草圖） */
   .bubble-tail-left {
-    display: none;
+    left: auto;
+    right: 26px;
+    bottom: auto;
+    top: -10px;
+    width: 15px;
+    height: 15px;
+    border-left: 2.5px solid var(--border);
+    border-top: 2.5px solid var(--border);
+    border-bottom: none;
+    border-right: none;
+    transform: rotate(45deg);
+  }
+
+  .monitor-tail-top {
+    display: block;
+    position: absolute;
+    left: 26px;
+    top: -10px;
+    width: 15px;
+    height: 15px;
+    background: var(--surface);
+    border-left: 2.5px solid var(--border);
+    border-top: 2.5px solid var(--border);
+    transform: rotate(45deg);
+    pointer-events: none;
   }
 }
