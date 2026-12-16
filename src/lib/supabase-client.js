@@ -3,16 +3,13 @@
  * Supabase 雲端資料讀寫與即時多人互動模組（supabase-client.js）
  * ============================================================================
  *
- * 【安全提醒（極重要）】
- * 1. 下方 `SUPABASE_ANON_KEY` **僅可填入 Supabase 專案的 `anon public` 公開金鑰**！
- * 2. **嚴禁**填入 `service_role` 或 `secret` 權限金鑰至前端程式碼或環境變數中。
- * 3. 若尚未填入有效金鑰，程式會自動降級為「本機範例模式」，載入預設 4 隻範例機器人且不會報錯。
- *
- * 【如何填入設定（二擇一）】
- * 方式 A（推薦 Vercel / Next.js）：複製 `.env.local.example` 為 `.env.local` 並填入：
- *   NEXT_PUBLIC_SUPABASE_URL=https://你的專案.supabase.co
- *   NEXT_PUBLIC_SUPABASE_ANON_KEY=你的_anon_public_金鑰
- * 方式 B：直接替換下方常數的預設字串。
+ * 【安全金鑰架構說明】
+ * - `SUPABASE_SECRET_KEY`（`sb_secret_...`）：僅存放於 `.env.local` 並由 Next.js Server 端
+ *   `/api/robots` 安全存取資料庫，**絕對不會暴露到前端瀏覽器**。
+ * - `SUPABASE_ANON_KEY`（`NEXT_PUBLIC_SUPABASE_ANON_KEY`）：**僅可填入 `anon public` 或
+ *   `sb_publishable_...` 公開金鑰**，供瀏覽器開啟 Supabase Realtime（線上人數 Presence、
+ *   點擊聚焦 Broadcast 與即時 INSERT 推播）。
+ * - 若尚未填入任何有效金鑰，則自動降級使用本地預設範例機器人，確保網頁不會報錯。
  *
  * 【Supabase SQL Editor 建立 `robots` 資料表與 Realtime 參考指令】
  *   create table if not exists public.robots (
@@ -31,7 +28,7 @@
  */
 
 // ============================================================================
-// ▼ 請填入您的 Supabase 專案網址與 anon public 金鑰（切勿使用 service_role / secret）
+// ▼ 公開金鑰設定（僅可填入 anon public / sb_publishable_ 公開金鑰，嚴禁放 secret key）
 // ============================================================================
 export const SUPABASE_URL =
   process.env.NEXT_PUBLIC_SUPABASE_URL || 'YOUR_SUPABASE_URL';
@@ -44,6 +41,7 @@ const SUPABASE_ESM_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+
 const ROBOTS_TABLE = 'robots';
 const REALTIME_CHANNEL = 'plaza-room';
 const LOCAL_STORAGE_KEY = 'interdisciplinary_media_final_robots_v2';
+const SERVER_POLL_INTERVAL_MS = 8000;
 
 import {
   MODEL_LABELS,
@@ -58,9 +56,9 @@ const LEGACY_MODEL_MAP = {
 };
 
 /**
- * 檢查是否已填入有效的 Supabase URL 與 anon public 金鑰
+ * 檢查是否已填入瀏覽器端可用的公開金鑰（用於 Supabase Realtime）
  */
-export function isSupabaseConfigured() {
+export function isSupabaseAnonConfigured() {
   const isFilled = (val) =>
     typeof val === 'string' &&
     val.trim().length > 0 &&
@@ -68,6 +66,8 @@ export function isSupabaseConfigured() {
     !val.includes('REPLACE_');
 
   if (!isFilled(SUPABASE_URL) || !isFilled(SUPABASE_ANON_KEY)) return false;
+  // 防呆：絕不允許將 sb_secret_ 金鑰傳給瀏覽器端 SDK
+  if (SUPABASE_ANON_KEY.trim().startsWith('sb_secret_')) return false;
 
   try {
     const parsed = new URL(SUPABASE_URL.trim());
@@ -78,7 +78,7 @@ export function isSupabaseConfigured() {
 }
 
 /**
- * 驗證並自動補齊網址前綴（若使用者未輸入 http:// 或 https://，自動補上 https://）
+ * 驗證並自動補齊網址前綴（若無 http:// 或 https:// 則自動補上 https://）
  */
 export function normalizeProjectUrl(raw) {
   const trimmed = String(raw || '').trim();
@@ -100,11 +100,6 @@ export function normalizeProjectUrl(raw) {
   }
 }
 
-/**
- * 將 Supabase `robots` 資料列或本機資料統一轉換為應用程式內部格式
- * 資料表欄位對應：
- *   id, created_at, robot_type, color, author_title, project_url, description
- */
 function normalizeRobotRow(row, fallbackId = '') {
   const rawType = row?.robot_type || row?.modelType;
   const modelType = MODEL_LABELS[rawType]
@@ -182,10 +177,6 @@ function createSessionId() {
   return `visitor-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-/**
- * 透過原生 ES Modules CDN 動態引入 `@supabase/supabase-js@2`
- * 使用 webpackIgnore 避免 Next.js 嘗試在建置期離線打包外部 CDN 模組
- */
 async function loadSupabaseCreateClient() {
   const mod = await import(/* webpackIgnore: true */ SUPABASE_ESM_CDN);
   if (typeof mod?.createClient !== 'function') {
@@ -195,8 +186,10 @@ async function loadSupabaseCreateClient() {
 }
 
 /**
- * 連線至展示廣場資料層與 Realtime 多人頻道（plaza-room）
- * 自動判斷使用 Supabase 雲端同步或降級為本機範例模式
+ * 連線至展示廣場資料層與即時多人頻道（plaza-room）：
+ * 1. 若已設定 NEXT_PUBLIC_SUPABASE_ANON_KEY：啟用完整 Supabase 讀寫 + Realtime（INSERT / Presence / Broadcast）
+ * 2. 若僅設定伺服器端 SUPABASE_SECRET_KEY：透過 Next.js `/api/robots` 安全讀寫 Supabase `robots` 表並定期同步
+ * 3. 若皆未設定或資料表尚未建立：自動降級為本機範例模式，不報錯
  */
 export function connectSupabasePlaza({
   onRobotsChange,
@@ -207,15 +200,14 @@ export function connectSupabasePlaza({
   const sessionId = createSessionId();
 
   let disposed = false;
-  let mode = 'local'; // 'supabase' | 'local'
+  let mode = 'local'; // 'supabase' | 'server-api' | 'local'
   let supabase = null;
   let roomChannel = null;
   let localBroadcast = null;
   let onStorageListener = null;
+  let pollTimer = null;
 
-  // 維護目前場上機器人 Map（嚴格以 robot.id 去重，避免自己新增時重複生成兩次）
   const robotsById = new Map();
-  // 維護其他線上使用者的聚焦狀態：sessionId -> robotId | null
   const remoteFocusMap = new Map();
   let currentViewingRobotId = null;
 
@@ -250,12 +242,28 @@ export function connectSupabasePlaza({
   };
 
   const upsertRobot = (robot) => {
-    // 若清單目前僅為預設範例且迎來第一筆雲端真實資料，保留不衝突；同 ID 嚴格去重
     const alreadyExists = robotsById.has(robot.id);
     robotsById.set(robot.id, robot);
     if (!alreadyExists) {
       emitRobots();
     }
+  };
+
+  const setupLocalBroadcast = () => {
+    if (localBroadcast || typeof BroadcastChannel === 'undefined') return;
+    localBroadcast = new BroadcastChannel('plaza-room-local');
+    localBroadcast.onmessage = (evt) => {
+      const msg = evt?.data;
+      if (!msg || msg.sessionId === sessionId) return;
+      if (msg.type === 'robot-focus') {
+        if (msg.robotId) {
+          remoteFocusMap.set(msg.sessionId, msg.robotId);
+        } else {
+          remoteFocusMap.delete(msg.sessionId);
+        }
+        emitRemoteFocus();
+      }
+    };
   };
 
   const startLocalFallback = () => {
@@ -281,157 +289,204 @@ export function connectSupabasePlaza({
       }
     };
     window.addEventListener('storage', onStorageListener);
-
-    // 本機多分頁備援廣播（未填金鑰時也能跨分頁測試「瀏覽中」標籤）
-    if (typeof BroadcastChannel !== 'undefined') {
-      localBroadcast = new BroadcastChannel('plaza-room-local');
-      localBroadcast.onmessage = (evt) => {
-        const msg = evt?.data;
-        if (!msg || msg.sessionId === sessionId) return;
-        if (msg.type === 'robot-focus') {
-          if (msg.robotId) {
-            remoteFocusMap.set(msg.sessionId, msg.robotId);
-          } else {
-            remoteFocusMap.delete(msg.sessionId);
-          }
-          emitRemoteFocus();
-        }
-      };
-    }
+    setupLocalBroadcast();
   };
 
-  const initSupabase = async () => {
-    if (!isSupabaseConfigured()) {
-      startLocalFallback();
-      return;
-    }
-
-    emitStatus('connecting', '雲端連線中...');
-
-    try {
-      const createClient = await loadSupabaseCreateClient();
-      if (disposed) return;
-
-      supabase = createClient(SUPABASE_URL.trim(), SUPABASE_ANON_KEY.trim(), {
-        realtime: {
-          params: { eventsPerSecond: 10 },
-        },
-      });
-
-      // 1. 初始化讀取 `robots` 資料表所有已建立的機器人
-      const { data, error } = await supabase
-        .from(ROBOTS_TABLE)
-        .select('id, created_at, robot_type, color, author_title, project_url, description')
-        .order('created_at', { ascending: true });
-
-      if (disposed) return;
-      if (error) {
-        console.warn('[Supabase] 讀取 robots 資料表失敗，降級為本機範例模式：', error.message);
-        startLocalFallback();
-        return;
+  const applyFetchedRows = (rows) => {
+    if (Array.isArray(rows) && rows.length > 0) {
+      let changed = false;
+      // 若原本僅載入本機範例，收到雲端真實資料時移除範例占位
+      for (const [id, r] of Array.from(robotsById.entries())) {
+        if (r.isSample) {
+          robotsById.delete(id);
+          changed = true;
+        }
       }
-
-      robotsById.clear();
-      if (Array.isArray(data) && data.length > 0) {
-        for (const row of data) {
-          const normalized = normalizeRobotRow(row);
+      for (const row of rows) {
+        const normalized = normalizeRobotRow(row);
+        if (!robotsById.has(normalized.id)) {
           robotsById.set(normalized.id, normalized);
+          changed = true;
         }
-      } else {
-        // 資料表尚無紀錄時顯示本地預設範例，確保 3D 廣場初始不空蕩
-        for (const sample of DEFAULT_SAMPLE_ROBOTS) {
-          const normalized = normalizeRobotRow(sample, sample.id);
-          robotsById.set(normalized.id, normalized);
-        }
+      }
+      if (changed) emitRobots();
+    } else if (robotsById.size === 0) {
+      for (const sample of DEFAULT_SAMPLE_ROBOTS) {
+        const normalized = normalizeRobotRow(sample, sample.id);
+        robotsById.set(normalized.id, normalized);
       }
       emitRobots();
-
-      // 2. 建立 Realtime 頻道 `plaza-room`（整合 Postgres INSERT + Presence + Broadcast）
-      roomChannel = supabase.channel(REALTIME_CHANNEL, {
-        config: {
-          presence: { key: sessionId },
-          broadcast: { self: false },
-        },
-      });
-
-      // 2a. 訂閱 `robots` 資料表 INSERT 即時事件（透過 robot.id 去重避免自己重複生成）
-      roomChannel.on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: ROBOTS_TABLE },
-        (payload) => {
-          if (disposed || !payload?.new) return;
-          const incoming = normalizeRobotRow(payload.new);
-          if (robotsById.has(incoming.id)) return;
-          upsertRobot(incoming);
-        }
-      );
-
-      // 2b. Presence：同步線上逛展人數，並在有人離線時自動清除其「瀏覽中」狀態
-      roomChannel.on('presence', { event: 'sync' }, () => {
-        if (disposed || !roomChannel) return;
-        const state = roomChannel.presenceState();
-        const activeSessionKeys = new Set(Object.keys(state));
-        emitOnlineCount(activeSessionKeys.size);
-
-        // 同步所有在線使用者的聚焦目標，移除已斷線訪客
-        for (const key of Array.from(remoteFocusMap.keys())) {
-          if (!activeSessionKeys.has(key)) {
-            remoteFocusMap.delete(key);
-          }
-        }
-        for (const [key, presences] of Object.entries(state)) {
-          if (key === sessionId) continue;
-          const latest = Array.isArray(presences) ? presences[presences.length - 1] : null;
-          if (latest && 'viewingRobotId' in latest) {
-            if (latest.viewingRobotId) {
-              remoteFocusMap.set(key, latest.viewingRobotId);
-            } else {
-              remoteFocusMap.delete(key);
-            }
-          }
-        }
-        emitRemoteFocus();
-      });
-
-      // 2c. Broadcast：即時接收其他訪客點擊聚焦／取消聚焦機器人的廣播
-      roomChannel.on('broadcast', { event: 'robot-focus' }, ({ payload }) => {
-        if (disposed || !payload || payload.sessionId === sessionId) return;
-        if (payload.robotId) {
-          remoteFocusMap.set(payload.sessionId, payload.robotId);
-        } else {
-          remoteFocusMap.delete(payload.sessionId);
-        }
-        emitRemoteFocus();
-      });
-
-      roomChannel.subscribe(async (status) => {
-        if (disposed) return;
-        if (status === 'SUBSCRIBED') {
-          emitStatus('supabase', 'Supabase 即時同步');
-          try {
-            await roomChannel.track({
-              sessionId,
-              online_at: new Date().toISOString(),
-              viewingRobotId: currentViewingRobotId,
-            });
-          } catch (trackErr) {
-            console.warn('[Supabase] Presence track 失敗：', trackErr);
-          }
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
-          console.warn('[Supabase] Realtime 頻道連線異常：', status);
-        }
-      });
-    } catch (err) {
-      console.warn('[Supabase] 初始化失敗，自動降級為本機範例模式：', err);
-      startLocalFallback();
     }
   };
 
-  initSupabase();
+  const tryServerApiMode = async () => {
+    try {
+      const res = await fetch('/api/robots', { cache: 'no-store' });
+      const json = await res.json();
+      if (disposed) return false;
 
-  /**
-   * 新增作品機器人（自動補齊網址 https:// 並寫入 Supabase `robots` 資料表或本機備援）
-   */
+      if (!res.ok || !json?.configured) {
+        if (json?.detail) {
+          console.warn('[Supabase Server API] 尚未就緒（請確認已建立 robots 資料表）：', json.detail);
+        }
+        return false;
+      }
+
+      emitStatus('server-api', 'Supabase 雲端同步');
+      emitOnlineCount(1);
+      applyFetchedRows(json.robots);
+      setupLocalBroadcast();
+
+      // 在尚未填入前端 Anon Key 啟用 WebSocket 前，於分頁可見時輕量輪詢新機器人
+      pollTimer = setInterval(async () => {
+        if (disposed || document.hidden || mode !== 'server-api') return;
+        try {
+          const pollRes = await fetch('/api/robots', { cache: 'no-store' });
+          if (!pollRes.ok) return;
+          const pollJson = await pollRes.json();
+          if (Array.isArray(pollJson?.robots)) {
+            applyFetchedRows(pollJson.robots);
+          }
+        } catch {
+          // 忽略單次輪詢網路波動
+        }
+      }, SERVER_POLL_INTERVAL_MS);
+
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const init = async () => {
+    emitStatus('connecting', '雲端連線中...');
+
+    // 優先路徑 A：已設定瀏覽器公開金鑰 -> 啟用完整 Supabase 讀寫 + Realtime Presence & Broadcast
+    if (isSupabaseAnonConfigured()) {
+      try {
+        const createClient = await loadSupabaseCreateClient();
+        if (disposed) return;
+
+        supabase = createClient(SUPABASE_URL.trim(), SUPABASE_ANON_KEY.trim(), {
+          realtime: { params: { eventsPerSecond: 10 } },
+        });
+
+        // 讀取 robots（優先嘗試 Server API 以相容嚴格 RLS，失敗再退回 anon select）
+        let initialRows = null;
+        try {
+          const apiRes = await fetch('/api/robots', { cache: 'no-store' });
+          if (apiRes.ok) {
+            const apiJson = await apiRes.json();
+            if (apiJson?.configured && Array.isArray(apiJson.robots)) {
+              initialRows = apiJson.robots;
+            }
+          }
+        } catch {
+          // fallback below
+        }
+
+        if (initialRows === null) {
+          const { data, error } = await supabase
+            .from(ROBOTS_TABLE)
+            .select('id, created_at, robot_type, color, author_title, project_url, description')
+            .order('created_at', { ascending: true });
+          if (disposed) return;
+          if (error) {
+            console.warn('[Supabase] 讀取 robots 失敗，改以備援模式：', error.message);
+            startLocalFallback();
+            return;
+          }
+          initialRows = data || [];
+        }
+
+        applyFetchedRows(initialRows);
+
+        roomChannel = supabase.channel(REALTIME_CHANNEL, {
+          config: {
+            presence: { key: sessionId },
+            broadcast: { self: false },
+          },
+        });
+
+        roomChannel.on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: ROBOTS_TABLE },
+          (payload) => {
+            if (disposed || !payload?.new) return;
+            const incoming = normalizeRobotRow(payload.new);
+            if (robotsById.has(incoming.id)) return;
+            // 收到第一筆雲端資料時清除預設範例占位
+            for (const [id, r] of Array.from(robotsById.entries())) {
+              if (r.isSample) robotsById.delete(id);
+            }
+            upsertRobot(incoming);
+          }
+        );
+
+        roomChannel.on('presence', { event: 'sync' }, () => {
+          if (disposed || !roomChannel) return;
+          const state = roomChannel.presenceState();
+          const activeKeys = new Set(Object.keys(state));
+          emitOnlineCount(activeKeys.size);
+
+          for (const key of Array.from(remoteFocusMap.keys())) {
+            if (!activeKeys.has(key)) remoteFocusMap.delete(key);
+          }
+          for (const [key, presences] of Object.entries(state)) {
+            if (key === sessionId) continue;
+            const latest = Array.isArray(presences) ? presences[presences.length - 1] : null;
+            if (latest && 'viewingRobotId' in latest) {
+              if (latest.viewingRobotId) {
+                remoteFocusMap.set(key, latest.viewingRobotId);
+              } else {
+                remoteFocusMap.delete(key);
+              }
+            }
+          }
+          emitRemoteFocus();
+        });
+
+        roomChannel.on('broadcast', { event: 'robot-focus' }, ({ payload }) => {
+          if (disposed || !payload || payload.sessionId === sessionId) return;
+          if (payload.robotId) {
+            remoteFocusMap.set(payload.sessionId, payload.robotId);
+          } else {
+            remoteFocusMap.delete(payload.sessionId);
+          }
+          emitRemoteFocus();
+        });
+
+        roomChannel.subscribe(async (status) => {
+          if (disposed) return;
+          if (status === 'SUBSCRIBED') {
+            emitStatus('supabase', 'Supabase 即時同步');
+            try {
+              await roomChannel.track({
+                sessionId,
+                online_at: new Date().toISOString(),
+                viewingRobotId: currentViewingRobotId,
+              });
+            } catch {
+              // ignore
+            }
+          }
+        });
+        return;
+      } catch (err) {
+        console.warn('[Supabase Realtime] 初始化失敗，嘗試伺服器 API 模式：', err);
+      }
+    }
+
+    // 路徑 B：使用 Next.js Server 端 `/api/robots`（透過 SUPABASE_SECRET_KEY 安全連線）
+    const okServer = await tryServerApiMode();
+    if (okServer || disposed) return;
+
+    // 路徑 C：自動降級本機範例模式
+    startLocalFallback();
+  };
+
+  init();
+
   async function createRobot(input) {
     const modelType = MODEL_LABELS[input.modelType] ? input.modelType : 'wheeler';
     const color = String(input.color || MODEL_DEFAULT_COLORS[modelType]).toUpperCase();
@@ -443,55 +498,64 @@ export function connectSupabasePlaza({
       throw new Error('網址格式不正確');
     }
 
-    if (mode === 'supabase' && supabase) {
-      const insertRow = {
-        robot_type: modelType,
-        color,
-        author_title: authorTitle,
-        project_url: normalizedUrl,
-        description,
-      };
+    const insertRow = {
+      robot_type: modelType,
+      color,
+      author_title: authorTitle,
+      project_url: normalizedUrl,
+      description,
+    };
 
-      const { data, error } = await supabase
-        .from(ROBOTS_TABLE)
-        .insert(insertRow)
-        .select('id, created_at, robot_type, color, author_title, project_url, description')
-        .single();
+    if (mode === 'server-api' || mode === 'supabase') {
+      // 優先透過 Next.js Server API 安全寫入（支援 SUPABASE_SECRET_KEY）
+      const apiRes = await fetch('/api/robots', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(insertRow),
+      });
 
-      if (error) {
-        throw error;
+      if (apiRes.ok) {
+        const json = await apiRes.json();
+        const created = normalizeRobotRow(json.robot);
+        for (const [id, r] of Array.from(robotsById.entries())) {
+          if (r.isSample) robotsById.delete(id);
+        }
+        upsertRobot(created);
+        return created;
       }
 
-      const created = normalizeRobotRow(data);
-      // 立即寫入本地 Map，之後收到自己的 Realtime INSERT 事件時會依 robot.id 自動忽略去重
-      upsertRobot(created);
-      return created;
+      // 若無伺服器金鑰但前端 anon key 可直接寫入，退回瀏覽器端 insert
+      if (mode === 'supabase' && supabase) {
+        const { data, error } = await supabase
+          .from(ROBOTS_TABLE)
+          .insert(insertRow)
+          .select('id, created_at, robot_type, color, author_title, project_url, description')
+          .single();
+        if (error) throw error;
+        const created = normalizeRobotRow(data);
+        for (const [id, r] of Array.from(robotsById.entries())) {
+          if (r.isSample) robotsById.delete(id);
+        }
+        upsertRobot(created);
+        return created;
+      }
+
+      const errJson = await apiRes.json().catch(() => ({}));
+      throw new Error(errJson?.error || `寫入失敗 (${apiRes.status})`);
     }
 
     // 本機降級模式
     const id = `robot-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const record = normalizeRobotRow(
-      {
-        id,
-        created_at: new Date().toISOString(),
-        robot_type: modelType,
-        color,
-        author_title: authorTitle,
-        project_url: normalizedUrl,
-        description,
-      },
+      { id, created_at: new Date().toISOString(), ...insertRow },
       id
     );
-
     const nextList = [...readLocalRobots(), record];
     writeLocalRobots(nextList);
     upsertRobot(record);
     return record;
   }
 
-  /**
-   * 廣播目前點擊聚焦的機器人 ID（傳入 null 表示取消聚焦）
-   */
   function broadcastFocus(robotId) {
     const nextId = robotId ? String(robotId) : null;
     if (currentViewingRobotId === nextId) return;
@@ -524,6 +588,10 @@ export function connectSupabasePlaza({
 
   function disconnect() {
     disposed = true;
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
     if (onStorageListener) {
       window.removeEventListener('storage', onStorageListener);
       onStorageListener = null;

@@ -233,7 +233,11 @@ export default function ShowcasePlaza() {
               <strong>{onlineCount} 人</strong>
             </span>
             <span
-              className={`sync-badge${syncStatus.mode === 'supabase' ? ' is-cloud' : ''}`}
+              className={`sync-badge${
+                syncStatus.mode === 'supabase' || syncStatus.mode === 'server-api'
+                  ? ' is-cloud'
+                  : ''
+              }`}
               title="資料庫連線狀態"
             >
               <span className="sync-dot" />

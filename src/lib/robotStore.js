@@ -4,21 +4,21 @@
  */
 
 export const MODEL_OPTIONS = [
-  { id: 'wheeler', code: 'A', label: '圓球雙輪車', defaultColor: '#D7987D' },
-  { id: 'subfish', code: 'B', label: '飛魚小潛艇', defaultColor: '#2E6B75' },
-  { id: 'canister', code: 'C', label: '四足小罐頭', defaultColor: '#92C3BE' },
-  { id: 'rabbit', code: 'D', label: '長耳兔機人', defaultColor: '#F9DED4' },
+  { id: 'wheeler', code: 'A', label: '探勘車', defaultColor: '#D7987D' },
+  { id: 'subfish', code: 'B', label: '巡邏船', defaultColor: '#2E6B75' },
+  { id: 'canister', code: 'C', label: '採集兵', defaultColor: '#92C3BE' },
+  { id: 'rabbit', code: 'D', label: '監聽機', defaultColor: '#F9DED4' },
 ];
 
 export const COLOR_SWATCHES = [
-  { hex: '#D7987D', name: '暖陶赤褐' },
-  { hex: '#2E6B75', name: '深海松綠' },
-  { hex: '#92C3BE', name: '霧藍青綠' },
-  { hex: '#F9DED4', name: '柔和杏桃粉' },
-  { hex: '#EFF6F9', name: '冰霧瓷白' },
-  { hex: '#C97A5D', name: '焙燒赤陶' },
-  { hex: '#5D969D', name: '海霧青藍' },
-  { hex: '#E8C4A2', name: '暖沙杏色' },
+  { hex: '#D7987D', name: '赤褐' },
+  { hex: '#2E6B75', name: '松綠' },
+  { hex: '#92C3BE', name: '青綠' },
+  { hex: '#F9DED4', name: '杏桃粉' },
+  { hex: '#EFF6F9', name: '冰白' },
+  { hex: '#C97A5D', name: '赤陶' },
+  { hex: '#5D969D', name: '青藍' },
+  { hex: '#E8C4A2', name: '杏色' },
 ];
 
 export const MODEL_LABELS = Object.fromEntries(MODEL_OPTIONS.map((m) => [m.id, m.label]));

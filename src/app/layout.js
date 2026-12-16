@@ -1,7 +1,7 @@
 import './globals.css';
 
 export const metadata = {
-  title: '跨領域媒材整合程式設計 — 期末作品 3D 展示廣場',
+  title: '跨領域媒材整合程式設計 — 期末作品',
   description:
     '《跨領域媒材整合程式設計》課程期末作品 3D 三渲二互動展示廣場，支援即時新增自訂機器人與作品導覽。',
 };
