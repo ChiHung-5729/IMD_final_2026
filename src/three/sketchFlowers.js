@@ -541,7 +541,7 @@ function getFlowerMaterials() {
   for (const [key, tex] of Object.entries(textures)) {
     const mat = new THREE.MeshBasicMaterial({
       map: tex,
-      color: '#1F3136',
+      color: '#202024',
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
@@ -698,7 +698,7 @@ export function createSketchFlowerGarden() {
   for (let i = 0; i < BUBBLE_POOL_SIZE; i++) {
     const mat = new THREE.MeshBasicMaterial({
       map: bubbleTextures[i % bubbleTextures.length],
-      color: '#1F3136',
+      color: '#202024',
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -850,7 +850,7 @@ export function createSketchFlowerGarden() {
   }
 
   function setTheme(isDark) {
-    const strokeHex = isDark ? '#D2EBEF' : '#1F3136';
+    const strokeHex = isDark ? '#E4E4E7' : '#202024';
     for (const mat of Object.values(flowerMaterials)) {
       mat.color.set(strokeHex);
     }

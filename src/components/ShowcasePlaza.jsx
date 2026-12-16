@@ -12,8 +12,6 @@ export default function ShowcasePlaza() {
   const canvasWrapRef = useRef(null);
   const engineRef = useRef(null);
   const plazaClientRef = useRef(null);
-  const bubbleRef = useRef(null);
-  const bubbleTailRef = useRef(null);
   const hoverTagRef = useRef(null);
   const remoteBadgeElsRef = useRef(new Map());
   const toastTimerRef = useRef(null);
@@ -49,32 +47,8 @@ export default function ShowcasePlaza() {
           setDrawerOpen(false);
         }
       },
-      // 每幀直接以 GPU transform 更新對話框、懸停名牌與他人「瀏覽中」標籤（零 React 重繪）
-      onOverlayUpdate: ({ bubbleScreen, feetScreen, hoverInfo, remoteBadges }) => {
-        const bubbleEl = bubbleRef.current;
-        const tailEl = bubbleTailRef.current;
-        if (bubbleEl && tailEl && bubbleScreen) {
-          const bubbleW = bubbleEl.offsetWidth || 330;
-          const bubbleH = bubbleEl.offsetHeight || 210;
-          const margin = 16;
-
-          let left = bubbleScreen.x - bubbleW / 2;
-          left = Math.max(margin, Math.min(window.innerWidth - bubbleW - margin, left));
-
-          let top = bubbleScreen.y - bubbleH - 18;
-          let tailOnTop = false;
-          if (top < margin + 56 && feetScreen) {
-            top = Math.min(window.innerHeight - bubbleH - margin, feetScreen.y + 20);
-            tailOnTop = true;
-          }
-
-          bubbleEl.classList.toggle('tail-top', tailOnTop);
-          bubbleEl.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
-
-          const tailX = Math.max(28, Math.min(bubbleW - 28, bubbleScreen.x - left));
-          tailEl.style.left = `${Math.round(tailX)}px`;
-        }
-
+      // 每幀直接以 GPU transform 更新懸停名牌與他人「瀏覽中」標籤（零 React 重繪）
+      onOverlayUpdate: ({ hoverInfo, remoteBadges }) => {
         const tagEl = hoverTagRef.current;
         if (tagEl) {
           if (hoverInfo) {
@@ -308,12 +282,7 @@ export default function ShowcasePlaza() {
 
       <div ref={hoverTagRef} className="hover-tag is-hidden" />
 
-      <SpeechBubble
-        bubbleRef={bubbleRef}
-        tailRef={bubbleTailRef}
-        robot={focusedRobot}
-        onClose={handleCloseBubble}
-      />
+      <SpeechBubble robot={focusedRobot} onClose={handleCloseBubble} />
 
       <CreatorDrawer
         isOpen={drawerOpen}

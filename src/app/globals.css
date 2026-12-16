@@ -61,7 +61,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #c5dade;
+  background-color: #9e9e9e;
   color: var(--ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -70,7 +70,7 @@ body {
 
 html[data-theme='dark'],
 html[data-theme='dark'] body {
-  background-color: #132930;
+  background-color: #1e1e20;
 }
 
 /* ---------- 3D 畫布容器 ---------- */
@@ -385,32 +385,153 @@ html[data-theme='dark'] .online-dot {
   animation: pulseDot 1.6s ease-in-out infinite;
 }
 
-/* ---------- 插畫對話框 (Speech Bubble) ---------- */
-.speech-bubble {
+/* ---------- 機器人右側雙層等寬（380px）卡片群組：上方名稱＋理念 ／ 下方網頁即時預覽 ---------- */
+.focus-cards-stack {
   position: fixed;
-  top: 0;
-  left: 0;
+  top: 52%;
+  left: min(calc(50% + 22px), calc(100vw - 404px));
   z-index: 35;
-  width: 330px;
+  width: 380px;
   max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 104px);
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(18px, -50%);
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.focus-cards-stack.is-open {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(0, -50%);
+}
+
+/* 1. 上方卡片：名稱＋理念對話框（與下方預覽卡左右完全等寬） */
+.robot-speech-bubble {
+  position: relative;
+  width: 100%;
   background: var(--surface);
   border: 2.5px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 16px 18px;
+  border-radius: 18px;
+  padding: 14px 16px 15px;
   box-shadow: 5px 5px 0px var(--border);
-  will-change: transform;
 }
 
-.speech-bubble.is-hidden {
-  display: none;
-}
-
-.bubble-header {
+.bubble-top-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
+}
+
+.bubble-title {
+  margin: 7px 0 6px;
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.bubble-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.62;
+  color: var(--ink-muted);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 左側指向 3D 機器人的漫畫小尖角 */
+.bubble-tail-left {
+  position: absolute;
+  left: -11px;
+  bottom: 24px;
+  width: 18px;
+  height: 18px;
+  background: var(--surface);
+  border-left: 2.5px solid var(--border);
+  border-bottom: 2.5px solid var(--border);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+/* 2. 下方卡片：等寬網頁即時預覽視窗卡 */
+.preview-monitor-card {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 15px 15px;
+  background: var(--surface);
+  border: 2.5px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 5px 5px 0px var(--border);
+}
+
+.monitor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.monitor-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.web-preview-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.web-preview-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--surface-alt);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: var(--shadow-ink-sm);
+}
+
+.web-preview-iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 0;
+  background: #ffffff;
+  display: block;
+}
+
+.web-preview-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-alt);
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.web-preview-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink-subtle);
 }
 
 .bubble-identity {
@@ -459,29 +580,6 @@ html[data-theme='dark'] .online-dot {
   background: var(--surface-alt);
 }
 
-.bubble-title {
-  margin: 0 0 8px;
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.35;
-  color: var(--ink);
-  word-break: break-word;
-}
-
-.bubble-desc {
-  margin: 0 0 14px;
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: var(--ink-muted);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.bubble-footer {
-  display: flex;
-  align-items: center;
-}
-
 .btn-visit {
   display: inline-flex;
   align-items: center;
@@ -509,28 +607,6 @@ html[data-theme='dark'] .online-dot {
 .btn-visit:active {
   transform: translate(1px, 1px);
   box-shadow: 1px 1px 0px var(--border);
-}
-
-.bubble-tail {
-  position: absolute;
-  bottom: -11px;
-  left: 50%;
-  width: 18px;
-  height: 18px;
-  background: var(--surface);
-  border-right: 2.5px solid var(--border);
-  border-bottom: 2.5px solid var(--border);
-  transform: translateX(-50%) rotate(45deg);
-  pointer-events: none;
-}
-
-.speech-bubble.tail-top .bubble-tail {
-  bottom: auto;
-  top: -11px;
-  border-right: none;
-  border-bottom: none;
-  border-left: 2.5px solid var(--border);
-  border-top: 2.5px solid var(--border);
 }
 
 /* ---------- 右側可收合「新增作品機器人」選單 ---------- */
@@ -591,7 +667,7 @@ html[data-theme='dark'] .online-dot {
   position: relative;
   width: 100%;
   height: 205px;
-  background: #dce9ee;
+  background: #d6d6d6;
   border: 2px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
@@ -854,7 +930,7 @@ html[data-theme='dark'] .hud-hint {
 }
 
 html[data-theme='dark'] .preview-canvas-wrap {
-  background: #142c33;
+  background: #222225;
 }
 
 html[data-theme='dark'] .form-input:focus,
@@ -920,5 +996,25 @@ html[data-theme='dark'] .toast {
   .creator-drawer {
     width: 100vw;
     border-left: none;
+  }
+
+  .focus-cards-stack {
+    top: auto;
+    right: 12px;
+    left: 12px;
+    bottom: 72px;
+    width: auto;
+    max-width: none;
+    max-height: 70vh;
+    overflow-y: auto;
+    transform: translateY(18px);
+  }
+
+  .focus-cards-stack.is-open {
+    transform: translateY(0);
+  }
+
+  .bubble-tail-left {
+    display: none;
   }
 }

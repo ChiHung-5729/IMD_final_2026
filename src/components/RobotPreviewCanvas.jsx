@@ -43,7 +43,7 @@ export default function RobotPreviewCanvas({ modelType, color, isOpen, theme = '
 
     const st = stateRef.current;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#DCE9EE');
+    scene.background = new THREE.Color('#D6D6D6');
 
     const camera = new THREE.PerspectiveCamera(34, 340 / 205, 0.1, 30);
     camera.position.set(0, 1.85, 4.35);
@@ -73,13 +73,13 @@ export default function RobotPreviewCanvas({ modelType, color, isOpen, theme = '
     scene.add(light);
 
     const floorGeo = new THREE.CircleGeometry(1.45, 32);
-    const floorMat = new THREE.MeshBasicMaterial({ color: '#EFF6F9' });
+    const floorMat = new THREE.MeshBasicMaterial({ color: '#EAEAEA' });
     floorMat.userData.outlineParameters = { visible: false };
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
 
-    const shadowMat = new THREE.ShadowMaterial({ color: '#2E6B75', opacity: 0.18 });
+    const shadowMat = new THREE.ShadowMaterial({ color: '#000000', opacity: 0.2 });
     shadowMat.userData.outlineParameters = { visible: false };
     const shadow = new THREE.Mesh(floorGeo, shadowMat);
     shadow.rotation.x = -Math.PI / 2;
@@ -181,19 +181,19 @@ export default function RobotPreviewCanvas({ modelType, color, isOpen, theme = '
     if (!st.scene) return;
     const isDark = theme === 'night';
     if (isDark) {
-      st.scene.background.set('#142C33');
-      st.floorMat.color.set('#1E3D45');
-      st.shadowMat.color.set('#071317');
+      st.scene.background.set('#222225');
+      st.floorMat.color.set('#2E2E32');
+      st.shadowMat.color.set('#000000');
       st.shadowMat.opacity = 0.42;
-      st.ambientLight.color.set('#96C2CE');
+      st.ambientLight.color.set('#D4D4D8');
       st.ambientLight.intensity = 0.48;
-      st.dirLight.color.set('#DCEEF5');
-      st.dirLight.intensity = 1.38;
+      st.dirLight.color.set('#F4F4F5');
+      st.dirLight.intensity = 1.42;
     } else {
-      st.scene.background.set('#DCE9EE');
-      st.floorMat.color.set('#EFF6F9');
-      st.shadowMat.color.set('#2E6B75');
-      st.shadowMat.opacity = 0.18;
+      st.scene.background.set('#D6D6D6');
+      st.floorMat.color.set('#EAEAEA');
+      st.shadowMat.color.set('#000000');
+      st.shadowMat.opacity = 0.2;
       st.ambientLight.color.set('#FFFFFF');
       st.ambientLight.intensity = 0.56;
       st.dirLight.color.set('#FFFFFF');

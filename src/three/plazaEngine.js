@@ -85,7 +85,7 @@ export class PlazaEngine {
     const height = this.container.clientHeight || window.innerHeight;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#C5DADE');
+    this.scene.background = new THREE.Color('#9E9E9E');
 
     this.camera = new THREE.PerspectiveCamera(32, width / height, 0.5, 140);
     this.camera.position.copy(DEFAULT_CAM_POS);
@@ -148,7 +148,7 @@ export class PlazaEngine {
     const plazaGroup = new THREE.Group();
 
     const floorGeo = new THREE.PlaneGeometry(PLAZA_HALF_SIZE * 2, PLAZA_HALF_SIZE * 2);
-    this.floorMat = new THREE.MeshBasicMaterial({ color: '#EFF6F9' });
+    this.floorMat = new THREE.MeshBasicMaterial({ color: '#E5E5E5' });
     this.floorMat.userData.outlineParameters = { visible: false };
     const floorMesh = new THREE.Mesh(floorGeo, this.floorMat);
     floorMesh.rotation.x = -Math.PI / 2;
@@ -160,13 +160,13 @@ export class PlazaEngine {
       plinthHeight,
       PLAZA_HALF_SIZE * 2
     );
-    this.plinthMat = new THREE.MeshBasicMaterial({ color: '#D3E4E8' });
+    this.plinthMat = new THREE.MeshBasicMaterial({ color: '#C6C6C6' });
     this.plinthMat.userData.outlineParameters = { visible: false };
     const plinthMesh = new THREE.Mesh(plinthGeo, this.plinthMat);
     plinthMesh.position.y = -plinthHeight / 2 - 0.005;
     plazaGroup.add(plinthMesh);
 
-    this.gridDay = new THREE.GridHelper(PLAZA_HALF_SIZE * 2, 12, '#D2E2E7', '#DCEAF0');
+    this.gridDay = new THREE.GridHelper(PLAZA_HALF_SIZE * 2, 12, '#CFCFCF', '#D7D7D7');
     this.gridDay.position.y = 0.002;
     if (Array.isArray(this.gridDay.material)) {
       this.gridDay.material.forEach((m) => (m.userData.outlineParameters = { visible: false }));
@@ -175,7 +175,7 @@ export class PlazaEngine {
     }
     plazaGroup.add(this.gridDay);
 
-    this.gridNight = new THREE.GridHelper(PLAZA_HALF_SIZE * 2, 12, '#2B5661', '#244A54');
+    this.gridNight = new THREE.GridHelper(PLAZA_HALF_SIZE * 2, 12, '#3D3D42', '#343438');
     this.gridNight.position.y = 0.002;
     this.gridNight.visible = false;
     if (Array.isArray(this.gridNight.material)) {
@@ -185,7 +185,7 @@ export class PlazaEngine {
     }
     plazaGroup.add(this.gridNight);
 
-    this.shadowPlaneMat = new THREE.ShadowMaterial({ color: '#2E6B75', opacity: 0.18 });
+    this.shadowPlaneMat = new THREE.ShadowMaterial({ color: '#000000', opacity: 0.2 });
     this.shadowPlaneMat.userData.outlineParameters = { visible: false };
     const shadowPlane = new THREE.Mesh(floorGeo, this.shadowPlaneMat);
     shadowPlane.rotation.x = -Math.PI / 2;
@@ -204,26 +204,26 @@ export class PlazaEngine {
   }
 
   /**
-   * 切換白天／夜間模式（即時更新 3D 背景、地面、格線、月光照明與發光鉛筆花／泡泡）
+   * 切換白天／夜間模式（純淨灰階背景與地板，襯托彩色機器人與鉛筆手繪花草）
    */
   setTheme(theme) {
     const isDark = theme === 'night';
     if (isDark) {
-      this.scene.background.set('#132930');
-      this.floorMat.color.set('#1E3D45');
-      this.plinthMat.color.set('#162F36');
-      this.shadowPlaneMat.color.set('#071317');
+      this.scene.background.set('#1E1E20');
+      this.floorMat.color.set('#2C2C2F');
+      this.plinthMat.color.set('#222225');
+      this.shadowPlaneMat.color.set('#000000');
       this.shadowPlaneMat.opacity = 0.42;
-      this.ambientLight.color.set('#96C2CE');
+      this.ambientLight.color.set('#D4D4D8');
       this.ambientLight.intensity = 0.48;
-      this.dirLight.color.set('#DCEEF5');
-      this.dirLight.intensity = 1.38;
+      this.dirLight.color.set('#F4F4F5');
+      this.dirLight.intensity = 1.42;
     } else {
-      this.scene.background.set('#C5DADE');
-      this.floorMat.color.set('#EFF6F9');
-      this.plinthMat.color.set('#D3E4E8');
-      this.shadowPlaneMat.color.set('#2E6B75');
-      this.shadowPlaneMat.opacity = 0.18;
+      this.scene.background.set('#9E9E9E');
+      this.floorMat.color.set('#E5E5E5');
+      this.plinthMat.color.set('#C6C6C6');
+      this.shadowPlaneMat.color.set('#000000');
+      this.shadowPlaneMat.opacity = 0.2;
       this.ambientLight.color.set('#FFFFFF');
       this.ambientLight.intensity = 0.56;
       this.dirLight.color.set('#FFFFFF');
@@ -708,14 +708,19 @@ export class PlazaEngine {
     if (this._tmpHoriz.lengthSq() < 0.01) this._tmpHoriz.set(1, 0, 1);
     this._tmpHoriz.normalize();
 
-    const camDist = 6.6;
-    const camHeight = 4.1;
+    const camDist = 6.7;
+    const camHeight = 3.85;
+    // 桌機版將鏡頭僅微幅右移，讓機器人與右側預覽視窗作為一個整體凝聚在畫面中央
+    const rightShift = window.innerWidth > 860 ? 0.72 : 0;
+    const rightX = this._tmpHoriz.z * rightShift;
+    const rightZ = -this._tmpHoriz.x * rightShift;
+
     this._tmpTargetPos.set(
-      robotPos.x + this._tmpHoriz.x * camDist,
+      robotPos.x + this._tmpHoriz.x * camDist + rightX,
       camHeight,
-      robotPos.z + this._tmpHoriz.z * camDist
+      robotPos.z + this._tmpHoriz.z * camDist + rightZ
     );
-    this._tmpTargetLook.set(robotPos.x, 1.45, robotPos.z);
+    this._tmpTargetLook.set(robotPos.x + rightX, 1.32, robotPos.z + rightZ);
     this._startCameraTransition(this._tmpTargetPos, this._tmpTargetLook);
 
     if (this.onFocusChange) {
@@ -759,15 +764,6 @@ export class PlazaEngine {
   _emitOverlayPositions() {
     if (!this.onOverlayUpdate) return;
 
-    let bubbleScreen = null;
-    let feetScreen = null;
-    if (this.focusedAgent) {
-      const p = this.focusedAgent.root.position;
-      const headY = p.y + this.focusedAgent.height * this.focusedAgent.currentScale + 0.3;
-      bubbleScreen = this._projectToScreen(p.x, headY, p.z);
-      feetScreen = this._projectToScreen(p.x, p.y, p.z);
-    }
-
     let hoverInfo = null;
     if (this.hoveredAgent && this.hoveredAgent !== this.focusedAgent && !this.drawerOpen) {
       const p = this.hoveredAgent.root.position;
@@ -792,7 +788,7 @@ export class PlazaEngine {
       }
     }
 
-    this.onOverlayUpdate({ bubbleScreen, feetScreen, hoverInfo, remoteBadges });
+    this.onOverlayUpdate({ hoverInfo, remoteBadges });
   }
 
   _bindEvents() {
