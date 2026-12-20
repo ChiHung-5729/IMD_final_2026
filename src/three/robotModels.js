@@ -12,13 +12,37 @@ import {
 function enableShadowAndTag(root, robotId) {
   root.traverse((obj) => {
     if (obj.isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = false;
+      if (obj.userData?.isNightGlow) {
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+      } else {
+        obj.castShadow = true;
+        obj.receiveShadow = false;
+      }
       if (robotId) {
         obj.userData.robotId = robotId;
       }
     }
   });
+}
+
+/**
+ * 夜間模式微光節點（核心發光點＋柔邊光暈精靈，白天完全隱藏不干擾日系線稿感）
+ */
+function addNightBeacon(parent, x, y, z, coreRadius, haloSize, materials) {
+  const core = new THREE.Mesh(
+    getSharedGeometry(`glow:dot:${coreRadius.toFixed(3)}`, () => new THREE.SphereGeometry(coreRadius, 10, 8)),
+    materials.glowCore
+  );
+  core.position.set(x, y, z);
+  core.userData.isNightGlow = true;
+  parent.add(core);
+
+  const halo = new THREE.Sprite(materials.glowHalo);
+  halo.position.set(x, y, z);
+  halo.scale.set(haloSize, haloSize, 1);
+  halo.userData.isNightGlow = true;
+  parent.add(halo);
 }
 
 /**
@@ -126,6 +150,20 @@ function buildWheelerModel(materials) {
   lensGlint.position.set(0.06, 0.06, 0.03);
   lensGroup.add(lensGlint);
 
+  // 夜間微光：鏡頭內環感應光圈
+  const whLensGlowRing = new THREE.Mesh(
+    getSharedGeometry('wh:lensGlowR', () => new THREE.TorusGeometry(0.115, 0.015, 8, 20)),
+    materials.glowCore
+  );
+  whLensGlowRing.position.z = 0.031;
+  whLensGlowRing.userData.isNightGlow = true;
+  lensGroup.add(whLensGlowRing);
+  const whLensHalo = new THREE.Sprite(materials.glowHalo);
+  whLensHalo.position.set(0, 0, 0.05);
+  whLensHalo.scale.set(0.46, 0.46, 1);
+  whLensHalo.userData.isNightGlow = true;
+  lensGroup.add(whLensHalo);
+
   // 頂部微彎細天線與小碟形雷達
   const antennaPivot = new THREE.Group();
   antennaPivot.position.set(0, 1.16, 0.02);
@@ -186,6 +224,7 @@ function buildWheelerModel(materials) {
   );
   dishTip.position.y = 0.11;
   dishGroup.add(dishPin, dishTip);
+  addNightBeacon(dishGroup, 0, 0.115, 0, 0.032, 0.34, materials);
   antennaPivot.add(dishGroup);
 
   // 雙側大圓輪
@@ -348,6 +387,8 @@ function buildSubfishModel(materials) {
       bar.position.set(side * 0.498, -0.06, 0.14 + gz);
       bodyGroup.add(bar);
     }
+    // 夜間微光：側舷透氣窗內柔和指示光
+    addNightBeacon(bodyGroup, side * 0.49, -0.06, 0.14, 0.042, 0.34, materials);
   }
 
   const tailSegments = [
@@ -488,6 +529,7 @@ function buildSubfishModel(materials) {
   );
   antTip.position.set(0, 0.38, -0.082);
   antennaPivot.add(antTip);
+  addNightBeacon(antennaPivot, 0, 0.38, -0.082, 0.052, 0.44, materials);
 
   return {
     root,
@@ -560,6 +602,7 @@ function buildCanisterModel(materials) {
   );
   crownCap.position.y = 0.308;
   headPivot.add(crownCap);
+  addNightBeacon(headPivot, 0, 0.335, 0, 0.03, 0.34, materials);
 
   const lensGroup = new THREE.Group();
   lensGroup.position.set(0, 0.11, 0.295);
@@ -592,6 +635,20 @@ function buildCanisterModel(materials) {
   );
   lensGlint.position.set(0.02, 0.02, 0.022);
   lensGroup.add(lensGlint);
+
+  // 夜間微光：罐頭單眼鏡頭感應光圈
+  const cnLensGlow = new THREE.Mesh(
+    getSharedGeometry('cn:lensGlowR', () => new THREE.TorusGeometry(0.05, 0.012, 8, 16)),
+    materials.glowCore
+  );
+  cnLensGlow.position.z = 0.026;
+  cnLensGlow.userData.isNightGlow = true;
+  lensGroup.add(cnLensGlow);
+  const cnLensHalo = new THREE.Sprite(materials.glowHalo);
+  cnLensHalo.position.set(0, 0, 0.045);
+  cnLensHalo.scale.set(0.32, 0.32, 1);
+  cnLensHalo.userData.isNightGlow = true;
+  lensGroup.add(cnLensHalo);
 
   // --- 加長版兩側靈巧多節機械手臂（空手自然垂放，長度延伸至近膝蓋高度） ---
   const mountGeo = getSharedGeometry('cn:armMount', () => new THREE.SphereGeometry(0.068, 10, 10));
@@ -753,6 +810,8 @@ function buildRabbitModel(materials) {
   });
   bodyGroup.add(new THREE.Mesh(torsoGeo, torsoMat));
   addSeamRing(bodyGroup, 0.148, 1.0, 'y', 0.012);
+  // 夜間微光：胸口小小感應燈
+  addNightBeacon(bodyGroup, 0, 0.72, 0.355, 0.028, 0.3, materials);
 
   // 短多節環狀頸部
   const neckCore = new THREE.Mesh(
@@ -813,6 +872,9 @@ function buildRabbitModel(materials) {
     const glint = new THREE.Mesh(glintGeo, materials.light);
     glint.position.set(0.009, 0.009, 0.026);
     eyeGroup.add(glint);
+
+    // 夜間微光：兔耳機器人雙眼微亮感應點
+    addNightBeacon(eyeGroup, 0, 0, 0.028, 0.022, 0.24, materials);
 
     headPivot.add(eyeGroup);
   }

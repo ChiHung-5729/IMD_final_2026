@@ -21,6 +21,7 @@ export default function ShowcasePlaza() {
   const [remoteFocusedIds, setRemoteFocusedIds] = useState([]);
   const [syncStatus, setSyncStatus] = useState({ mode: 'local', label: '連線中...' });
   const [focusedRobot, setFocusedRobot] = useState(null);
+  const [focusMeta, setFocusMeta] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [hudMenuOpen, setHudMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
@@ -40,8 +41,9 @@ export default function ShowcasePlaza() {
     if (!container) return;
 
     const engine = new PlazaEngine(container, {
-      onFocusChange: (robotData) => {
+      onFocusChange: (robotData, meta = null) => {
         setFocusedRobot(robotData);
+        setFocusMeta(meta);
         // 廣播目前點擊聚焦的機器人 ID（取消聚焦時傳 null）
         plazaClientRef.current?.broadcastFocus(robotData?.id || null);
         if (robotData) {
@@ -90,7 +92,7 @@ export default function ShowcasePlaza() {
       const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
       if (savedTheme === 'night' || savedTheme === 'day') {
         setTheme(savedTheme);
-        engine.setTheme(savedTheme);
+        engine.setTheme(savedTheme, { immediate: true });
       }
     } catch {
       // 忽略隱私模式存取限制
@@ -146,14 +148,25 @@ export default function ShowcasePlaza() {
     });
   }, []);
 
-  // Esc 鍵收合選單或取消聚焦
+  // 鍵盤快捷鍵：Esc 收合選單／取消聚焦；← / → 在聚焦作品間平滑巡展
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key !== 'Escape') return;
-      if (drawerOpen) {
-        setDrawerOpen(false);
-      } else if (focusedRobot) {
-        engineRef.current?.clearFocus({ resetCamera: true });
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
+        if (e.key !== 'Escape') return;
+      }
+      if (e.key === 'Escape') {
+        if (drawerOpen) {
+          setDrawerOpen(false);
+        } else if (focusedRobot) {
+          engineRef.current?.clearFocus({ resetCamera: true });
+        }
+      } else if (focusedRobot && !drawerOpen && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        engineRef.current?.focusAdjacentRobot(-1);
+      } else if (focusedRobot && !drawerOpen && e.key === 'ArrowRight') {
+        e.preventDefault();
+        engineRef.current?.focusAdjacentRobot(1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -166,6 +179,14 @@ export default function ShowcasePlaza() {
 
   const handleCloseBubble = useCallback(() => {
     engineRef.current?.clearFocus({ resetCamera: true });
+  }, []);
+
+  const handlePrevRobot = useCallback(() => {
+    engineRef.current?.focusAdjacentRobot(-1);
+  }, []);
+
+  const handleNextRobot = useCallback(() => {
+    engineRef.current?.focusAdjacentRobot(1);
   }, []);
 
   const handleCreateRobot = useCallback(
@@ -205,7 +226,7 @@ export default function ShowcasePlaza() {
           >
             <div className="brand-titles">
               <div className="brand-kicker">INTERDISCIPLINARY MEDIA DESIGN · FINAL SHOWCASE</div>
-              <h1 className="brand-title">A USEFULL TOOL</h1>
+              <h1 className="brand-title">A USEFUL TOOL</h1>
             </div>
             <span className="brand-chevron" aria-hidden="true">
               ▾
@@ -300,7 +321,13 @@ export default function ShowcasePlaza() {
 
       <div ref={hoverTagRef} className="hover-tag is-hidden" />
 
-      <SpeechBubble robot={focusedRobot} onClose={handleCloseBubble} />
+      <SpeechBubble
+        robot={focusedRobot}
+        focusMeta={focusMeta}
+        onPrev={handlePrevRobot}
+        onNext={handleNextRobot}
+        onClose={handleCloseBubble}
+      />
 
       <CreatorDrawer
         isOpen={drawerOpen}

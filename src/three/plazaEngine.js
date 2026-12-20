@@ -2,12 +2,17 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import {
+  INK_HEX,
   OUTLINE_COLOR,
+  createHalftoneShadowMaterial,
+  setHalftonePixelRatio,
   updateRobotMaterialColor,
+  updateRobotNightFactor,
   updateRobotOutlineScale,
 } from './toonSystem';
 import { createRobotVisual } from './robotModels';
 import { createSketchFlowerGarden } from './sketchFlowers';
+import { createDraftingFloorOverlay, createPlazaMicroEffects } from './plazaEffects';
 
 const PLAZA_HALF_SIZE = 11.5;
 const WALK_BOUND = 9.4;
@@ -44,6 +49,7 @@ export class PlazaEngine {
     this.onOverlayUpdate = onOverlayUpdate || null;
 
     this.robotAgents = new Map();
+    this.robotOrder = [];
     this.focusedAgent = null;
     this.hoveredAgent = null;
     this.remoteFocusedIds = new Set();
@@ -51,6 +57,24 @@ export class PlazaEngine {
     this.drawerOpen = false;
     this.isDisposed = false;
     this.rafId = null;
+
+    // 日夜平滑過渡狀態（0 = 白天，1 = 夜間，過渡時長約 0.55 秒）
+    this.nightFactor = 0;
+    this.targetNightFactor = 0;
+    this._themePalette = {
+      bgDay: new THREE.Color('#9E9E9E'),
+      bgNight: new THREE.Color('#1E1E20'),
+      floorDay: new THREE.Color('#E5E5E5'),
+      floorNight: new THREE.Color('#2C2C2F'),
+      plinthDay: new THREE.Color('#C6C6C6'),
+      plinthNight: new THREE.Color('#222225'),
+      shadowDay: new THREE.Color(INK_HEX),
+      shadowNight: new THREE.Color('#09090B'),
+      ambDay: new THREE.Color('#FFFFFF'),
+      ambNight: new THREE.Color('#D4D4D8'),
+      dirDay: new THREE.Color('#FFFFFF'),
+      dirNight: new THREE.Color('#F4F4F5'),
+    };
 
     // 預先配置暫存物件，避免動畫迴圈內反覆配置記憶體
     this._tmpDir = new THREE.Vector3();
@@ -74,6 +98,8 @@ export class PlazaEngine {
     this._initPlaza();
     this.garden = createSketchFlowerGarden();
     this.scene.add(this.garden.group);
+    this.microEffects = createPlazaMicroEffects();
+    this.scene.add(this.microEffects.group);
     this._bindEvents();
 
     this.clock = new THREE.Clock();
@@ -94,8 +120,10 @@ export class PlazaEngine {
       antialias: true,
       powerPreference: 'high-performance',
     });
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(pixelRatio);
+    setHalftonePixelRatio(pixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
@@ -140,7 +168,7 @@ export class PlazaEngine {
     this.dirLight.shadow.camera.top = shadowBound;
     this.dirLight.shadow.camera.bottom = -shadowBound;
     this.dirLight.shadow.bias = -0.0005;
-    this.dirLight.shadow.radius = 2.4;
+    this.dirLight.shadow.radius = 3.2;
     this.scene.add(this.dirLight);
   }
 
@@ -166,27 +194,35 @@ export class PlazaEngine {
     plinthMesh.position.y = -plinthHeight / 2 - 0.005;
     plazaGroup.add(plinthMesh);
 
+    const setGridMatProps = (grid, initialOpacity) => {
+      const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
+      mats.forEach((m) => {
+        m.transparent = true;
+        m.opacity = initialOpacity;
+        m.userData.outlineParameters = { visible: false };
+      });
+    };
+
     this.gridDay = new THREE.GridHelper(PLAZA_HALF_SIZE * 2, 12, '#CFCFCF', '#D7D7D7');
     this.gridDay.position.y = 0.002;
-    if (Array.isArray(this.gridDay.material)) {
-      this.gridDay.material.forEach((m) => (m.userData.outlineParameters = { visible: false }));
-    } else {
-      this.gridDay.material.userData.outlineParameters = { visible: false };
-    }
+    setGridMatProps(this.gridDay, 1);
     plazaGroup.add(this.gridDay);
 
     this.gridNight = new THREE.GridHelper(PLAZA_HALF_SIZE * 2, 12, '#3D3D42', '#343438');
     this.gridNight.position.y = 0.002;
     this.gridNight.visible = false;
-    if (Array.isArray(this.gridNight.material)) {
-      this.gridNight.material.forEach((m) => (m.userData.outlineParameters = { visible: false }));
-    } else {
-      this.gridNight.material.userData.outlineParameters = { visible: false };
-    }
+    setGridMatProps(this.gridNight, 0);
     plazaGroup.add(this.gridNight);
 
-    this.shadowPlaneMat = new THREE.ShadowMaterial({ color: '#000000', opacity: 0.2 });
-    this.shadowPlaneMat.userData.outlineParameters = { visible: false };
+    // 極淡的建築製圖／手帳刻度層（位於地板網格上方、網點投影下方）
+    this.draftingOverlay = createDraftingFloorOverlay(PLAZA_HALF_SIZE);
+    plazaGroup.add(this.draftingOverlay.mesh);
+
+    this.shadowPlaneMat = createHalftoneShadowMaterial({
+      color: INK_HEX,
+      opacity: 0.56,
+      dotSize: 4.0,
+    });
     const shadowPlane = new THREE.Mesh(floorGeo, this.shadowPlaneMat);
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = 0.004;
@@ -203,35 +239,68 @@ export class PlazaEngine {
     ];
   }
 
-  /**
-   * 切換白天／夜間模式（純淨灰階背景與地板，襯托彩色機器人與鉛筆手繪花草）
-   */
-  setTheme(theme) {
-    const isDark = theme === 'night';
-    if (isDark) {
-      this.scene.background.set('#1E1E20');
-      this.floorMat.color.set('#2C2C2F');
-      this.plinthMat.color.set('#222225');
-      this.shadowPlaneMat.color.set('#000000');
-      this.shadowPlaneMat.opacity = 0.42;
-      this.ambientLight.color.set('#D4D4D8');
-      this.ambientLight.intensity = 0.48;
-      this.dirLight.color.set('#F4F4F5');
-      this.dirLight.intensity = 1.42;
-    } else {
-      this.scene.background.set('#9E9E9E');
-      this.floorMat.color.set('#E5E5E5');
-      this.plinthMat.color.set('#C6C6C6');
-      this.shadowPlaneMat.color.set('#000000');
-      this.shadowPlaneMat.opacity = 0.2;
-      this.ambientLight.color.set('#FFFFFF');
-      this.ambientLight.intensity = 0.56;
-      this.dirLight.color.set('#FFFFFF');
-      this.dirLight.intensity = 1.65;
+  _getEasedNightFactor() {
+    const p = this.nightFactor;
+    return p * p * (3 - 2 * p);
+  }
+
+  _applyNightFactor(t) {
+    const pal = this._themePalette;
+    this.scene.background.copy(pal.bgDay).lerp(pal.bgNight, t);
+    this.floorMat.color.copy(pal.floorDay).lerp(pal.floorNight, t);
+    this.plinthMat.color.copy(pal.plinthDay).lerp(pal.plinthNight, t);
+    this.shadowPlaneMat.color.copy(pal.shadowDay).lerp(pal.shadowNight, t);
+    this.shadowPlaneMat.opacity = THREE.MathUtils.lerp(0.56, 0.8, t);
+
+    this.ambientLight.color.copy(pal.ambDay).lerp(pal.ambNight, t);
+    this.ambientLight.intensity = THREE.MathUtils.lerp(0.56, 0.48, t);
+    this.dirLight.color.copy(pal.dirDay).lerp(pal.dirNight, t);
+    this.dirLight.intensity = THREE.MathUtils.lerp(1.65, 1.42, t);
+
+    const setGridFade = (grid, alpha) => {
+      grid.visible = alpha > 0.01;
+      const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
+      for (let i = 0; i < mats.length; i++) mats[i].opacity = alpha;
+    };
+    setGridFade(this.gridDay, 1 - t);
+    setGridFade(this.gridNight, t);
+
+    this.draftingOverlay?.setNightFactor(t);
+    this.garden?.setNightFactor(t);
+    this.microEffects?.setNightFactor(t);
+
+    for (const agent of this.robotAgents.values()) {
+      updateRobotNightFactor(agent.materials, t);
     }
-    this.gridDay.visible = !isDark;
-    this.gridNight.visible = isDark;
-    this.garden.setTheme(isDark);
+  }
+
+  _updateThemeTransition(dt) {
+    if (Math.abs(this.nightFactor - this.targetNightFactor) < 0.0005) {
+      if (this.nightFactor !== this.targetNightFactor) {
+        this.nightFactor = this.targetNightFactor;
+        this._applyNightFactor(this._getEasedNightFactor());
+      }
+      return;
+    }
+    // 約 0.55 秒平滑過渡（搭配 smoothstep 緩動）
+    const step = dt / 0.55;
+    if (this.nightFactor < this.targetNightFactor) {
+      this.nightFactor = Math.min(this.targetNightFactor, this.nightFactor + step);
+    } else {
+      this.nightFactor = Math.max(this.targetNightFactor, this.nightFactor - step);
+    }
+    this._applyNightFactor(this._getEasedNightFactor());
+  }
+
+  /**
+   * 切換白天／夜間模式（支援約 0.55 秒柔和漸變，初始化時可傳 immediate: true 立即套用）
+   */
+  setTheme(theme, { immediate = false } = {}) {
+    this.targetNightFactor = theme === 'night' ? 1 : 0;
+    if (immediate) {
+      this.nightFactor = this.targetNightFactor;
+      this._applyNightFactor(this._getEasedNightFactor());
+    }
   }
 
   setDrawerOpen(isOpen) {
@@ -254,9 +323,11 @@ export class PlazaEngine {
 
   syncRobots(records) {
     const incomingIds = new Set(records.map((r) => r.id));
+    this.robotOrder = records.map((r) => r.id);
 
     for (const [id, agent] of this.robotAgents.entries()) {
       if (!incomingIds.has(id)) {
+        this._cancelGreeting(agent);
         if (this.focusedAgent === agent) this.clearFocus({ resetCamera: true });
         if (this.hoveredAgent === agent) this.hoveredAgent = null;
         this.scene.remove(agent.root);
@@ -279,6 +350,11 @@ export class PlazaEngine {
 
     this.hasInitialSync = true;
     this._rebuildRobotRootsCache();
+
+    // 若目前正聚焦某隻機器人且名單長度變更，同步更新巡展計數（例如 2 / 6）
+    if (this.focusedAgent && this.onFocusChange) {
+      this.onFocusChange(this.focusedAgent.data, this.getFocusMeta());
+    }
   }
 
   _pickSpawnPosition() {
@@ -336,6 +412,7 @@ export class PlazaEngine {
 
     visual.root.position.set(spawn.x, dropFromSky ? 8.2 : groundY, spawn.z);
     visual.root.rotation.y = randomInRange(-Math.PI, Math.PI);
+    updateRobotNightFactor(visual.materials, this._getEasedNightFactor());
     this.scene.add(visual.root);
 
     const agent = {
@@ -353,6 +430,11 @@ export class PlazaEngine {
       waypoint: this._pickWaypoint(spawn),
       speed: randomInRange(1.45, 1.95),
       idleTimer: 0,
+      greetTimer: 0,
+      greetCooldown: randomInRange(4.0, 10.5),
+      greetPartner: null,
+      trailTimer: randomInRange(0.15, 0.4),
+      stepSide: 1,
       walkPhase: randomInRange(0, Math.PI * 2),
       currentScale: 1.0,
       targetScale: 1.0,
@@ -361,6 +443,23 @@ export class PlazaEngine {
 
     this.robotAgents.set(record.id, agent);
     return agent;
+  }
+
+  _cancelGreeting(agent) {
+    if (!agent) return;
+    const partner = agent.greetPartner;
+    agent.greetPartner = null;
+    if (agent.state === 'greeting') {
+      agent.state = 'walking';
+      this._pickWaypoint(agent.root.position, agent.waypoint);
+    }
+    if (partner && partner.greetPartner === agent) {
+      partner.greetPartner = null;
+      if (partner.state === 'greeting') {
+        partner.state = 'walking';
+        this._pickWaypoint(partner.root.position, partner.waypoint);
+      }
+    }
   }
 
   _animateRobotPose(agent, mode, dt, elapsed, moveStep = 0, turnDelta = 0) {
@@ -378,16 +477,16 @@ export class PlazaEngine {
         parts.leftArm.rotation.x = Math.sin(agent.walkPhase) * 0.09;
         parts.rightArm.rotation.x = -Math.sin(agent.walkPhase) * 0.09;
         parts.antenna.rotation.x = -0.1 + Math.sin(agent.walkPhase * 2) * 0.06;
-      } else if (mode === 'focused') {
+      } else if (mode === 'focused' || mode === 'greeting') {
         parts.body.rotation.x = THREE.MathUtils.lerp(parts.body.rotation.x, -0.05, lerpT);
-        parts.body.position.y = Math.sin(agent.focusTime * 3.2) * 0.02;
+        parts.body.position.y = Math.sin(agent.focusTime * 3.8) * 0.025;
         parts.leftArm.rotation.x = THREE.MathUtils.lerp(parts.leftArm.rotation.x, 0, lerpT);
         parts.rightArm.rotation.x = THREE.MathUtils.lerp(
           parts.rightArm.rotation.x,
-          -0.55 + Math.sin(agent.focusTime * 6.5) * 0.22,
+          -0.55 + Math.sin(agent.focusTime * 6.8) * 0.24,
           lerpT
         );
-        parts.antenna.rotation.z = Math.sin(agent.focusTime * 4.5) * 0.14;
+        parts.antenna.rotation.z = Math.sin(agent.focusTime * 5.2) * 0.16;
       } else {
         parts.body.rotation.x = THREE.MathUtils.lerp(parts.body.rotation.x, 0, lerpT);
         parts.body.position.y = Math.sin(elapsed * 2.4 + agent.walkPhase) * 0.012;
@@ -419,14 +518,14 @@ export class PlazaEngine {
           lerpT
         );
         parts.antenna.rotation.x = -0.12 + Math.sin(agent.walkPhase * 2.2) * 0.05;
-      } else if (mode === 'focused') {
-        parts.tailFin.rotation.y = Math.sin(agent.focusTime * 5.2) * 0.32;
+      } else if (mode === 'focused' || mode === 'greeting') {
+        parts.tailFin.rotation.y = Math.sin(agent.focusTime * 6.4) * 0.38;
         parts.body.rotation.z = THREE.MathUtils.lerp(
           parts.body.rotation.z,
-          Math.sin(agent.focusTime * 2.4) * 0.07,
+          Math.sin(agent.focusTime * 3.2) * 0.09,
           lerpT
         );
-        parts.antenna.rotation.x = Math.sin(agent.focusTime * 4) * 0.08;
+        parts.antenna.rotation.x = Math.sin(agent.focusTime * 4.6) * 0.1;
       } else {
         parts.tailFin.rotation.y = Math.sin(elapsed * 2.4 + agent.walkPhase) * 0.16;
         parts.body.rotation.z = THREE.MathUtils.lerp(parts.body.rotation.z, 0, lerpT);
@@ -450,20 +549,20 @@ export class PlazaEngine {
         parts.leftArm.rotation.x = -s * 0.38;
         parts.rightArm.rotation.x = s * 0.38;
         parts.head.rotation.y = THREE.MathUtils.lerp(parts.head.rotation.y, 0, lerpT);
-      } else if (mode === 'focused') {
+      } else if (mode === 'focused' || mode === 'greeting') {
         for (const leg of parts.legs) {
           leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, 0, lerpT);
           leg.rotation.y = THREE.MathUtils.lerp(leg.rotation.y, 0, lerpT);
         }
-        parts.body.position.y = Math.sin(agent.focusTime * 3.0) * 0.025;
+        parts.body.position.y = Math.sin(agent.focusTime * 3.8) * 0.028;
         parts.body.rotation.z = THREE.MathUtils.lerp(parts.body.rotation.z, 0, lerpT);
         parts.leftArm.rotation.x = THREE.MathUtils.lerp(parts.leftArm.rotation.x, 0, lerpT);
         parts.rightArm.rotation.x = THREE.MathUtils.lerp(
           parts.rightArm.rotation.x,
-          -1.95 + Math.sin(agent.focusTime * 6.2) * 0.26,
+          -1.95 + Math.sin(agent.focusTime * 6.8) * 0.28,
           lerpT
         );
-        parts.head.rotation.y = Math.sin(agent.focusTime * 2.2) * 0.1;
+        parts.head.rotation.y = Math.sin(agent.focusTime * 3.0) * 0.14;
       } else {
         for (const leg of parts.legs) {
           leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, 0, lerpT);
@@ -493,20 +592,20 @@ export class PlazaEngine {
       const earBob = Math.sin(agent.walkPhase * 2.5 - 0.6) * 0.16;
       parts.leftEar.rotation.x = -0.58 + earBob;
       parts.rightEar.rotation.x = -0.58 + earBob * 0.9;
-    } else if (mode === 'focused') {
+    } else if (mode === 'focused' || mode === 'greeting') {
       parts.leftLeg.rotation.x = THREE.MathUtils.lerp(parts.leftLeg.rotation.x, 0, lerpT);
       parts.rightLeg.rotation.x = THREE.MathUtils.lerp(parts.rightLeg.rotation.x, 0, lerpT);
-      parts.body.position.y = Math.sin(agent.focusTime * 3.2) * 0.025;
+      parts.body.position.y = Math.sin(agent.focusTime * 4.2) * 0.03;
       parts.body.rotation.z = THREE.MathUtils.lerp(parts.body.rotation.z, 0, lerpT);
       parts.leftArm.rotation.x = THREE.MathUtils.lerp(parts.leftArm.rotation.x, 0, lerpT);
       parts.rightArm.rotation.x = THREE.MathUtils.lerp(
         parts.rightArm.rotation.x,
-        -2.15 + Math.sin(agent.focusTime * 6.5) * 0.26,
+        -2.15 + Math.sin(agent.focusTime * 6.8) * 0.28,
         lerpT
       );
-      parts.head.rotation.y = Math.sin(agent.focusTime * 2.2) * 0.1;
-      parts.leftEar.rotation.x = -0.52 + Math.sin(agent.focusTime * 4.5) * 0.12;
-      parts.rightEar.rotation.x = -0.52 + Math.sin(agent.focusTime * 4.5 + 0.5) * 0.12;
+      parts.head.rotation.y = Math.sin(agent.focusTime * 2.8) * 0.12;
+      parts.leftEar.rotation.x = -0.5 + Math.sin(agent.focusTime * 6.4) * 0.18;
+      parts.rightEar.rotation.x = -0.5 + Math.sin(agent.focusTime * 6.4 + 0.85) * 0.18;
     } else {
       parts.leftLeg.rotation.x = THREE.MathUtils.lerp(parts.leftLeg.rotation.x, 0, lerpT);
       parts.rightLeg.rotation.x = THREE.MathUtils.lerp(parts.rightLeg.rotation.x, 0, lerpT);
@@ -557,6 +656,10 @@ export class PlazaEngine {
         continue;
       }
 
+      if (agent.greetCooldown > 0) {
+        agent.greetCooldown = Math.max(0, agent.greetCooldown - dt);
+      }
+
       if (agent.state === 'focused') {
         agent.focusTime += dt;
         const faceAngle = Math.atan2(
@@ -565,6 +668,28 @@ export class PlazaEngine {
         );
         root.rotation.y = lerpAngle(root.rotation.y, faceAngle, Math.min(1, dt * 8));
         this._animateRobotPose(agent, 'focused', dt, elapsed);
+        continue;
+      }
+
+      // 相遇打招呼小劇場：面向彼此、揮手／搖耳朵／擺尾鰭，結束後各自繼續散步
+      if (agent.state === 'greeting') {
+        const partner = agent.greetPartner;
+        if (!partner || partner.state !== 'greeting') {
+          this._cancelGreeting(agent);
+          continue;
+        }
+        agent.focusTime += dt;
+        agent.greetTimer -= dt;
+        const faceAngle = Math.atan2(
+          partner.root.position.x - root.position.x,
+          partner.root.position.z - root.position.z
+        );
+        root.rotation.y = lerpAngle(root.rotation.y, faceAngle, Math.min(1, dt * 7.5));
+        this._animateRobotPose(agent, 'greeting', dt, elapsed);
+
+        if (agent.greetTimer <= 0) {
+          this._cancelGreeting(agent);
+        }
         continue;
       }
 
@@ -601,12 +726,44 @@ export class PlazaEngine {
       let steerX = this._tmpDir.x;
       let steerZ = this._tmpDir.z;
 
+      let startedGreeting = false;
       for (const other of this.robotAgents.values()) {
         if (other === agent || other.state === 'dropping') continue;
         const dx = root.position.x - other.root.position.x;
         const dz = root.position.z - other.root.position.z;
         const distSq = dx * dx + dz * dz;
         const avoidRadius = other.state === 'focused' ? 3.8 : 2.35;
+
+        // 兩隻散步中的機器人走近時，偶爾停下互相打招呼並冒出手繪鉛筆符號
+        if (
+          !startedGreeting &&
+          other.state === 'walking' &&
+          agent.greetCooldown <= 0 &&
+          other.greetCooldown <= 0 &&
+          distSq > 1.75 * 1.75 &&
+          distSq < 2.85 * 2.85 &&
+          Math.random() < dt * 2.4
+        ) {
+          const duration = randomInRange(1.95, 2.35);
+          const cooldown = randomInRange(14, 24);
+          agent.state = 'greeting';
+          other.state = 'greeting';
+          agent.greetPartner = other;
+          other.greetPartner = agent;
+          agent.greetTimer = duration;
+          other.greetTimer = duration;
+          agent.greetCooldown = cooldown;
+          other.greetCooldown = cooldown;
+          agent.focusTime = 0;
+          other.focusTime = 0;
+
+          const g1 = Math.floor(Math.random() * 4);
+          const g2 = (g1 + 1 + Math.floor(Math.random() * 3)) % 4;
+          this.microEffects.spawnGreetingGlyph(agent, g1, 0);
+          this.microEffects.spawnGreetingGlyph(other, g2, 0.28);
+          startedGreeting = true;
+          break;
+        }
 
         if (distSq > 0.0001 && distSq < avoidRadius * avoidRadius) {
           const dist = Math.sqrt(distSq);
@@ -616,6 +773,7 @@ export class PlazaEngine {
           steerZ += (dz / dist) * strength;
         }
       }
+      if (startedGreeting) continue;
 
       const obstacles = this.garden.obstacles;
       for (let i = 0; i < obstacles.length; i++) {
@@ -670,6 +828,55 @@ export class PlazaEngine {
 
       agent.walkPhase += dt * agent.speed * 4.5;
       this._animateRobotPose(agent, 'walking', dt, elapsed, moveStep, turnDelta);
+
+      // 移動微痕跡：探勘車輪痕／監聽機雙足腳印／採集兵四足點痕／潛艇尾流小氣泡
+      agent.trailTimer -= dt;
+      if (agent.trailTimer <= 0 && moveStep > 0.004) {
+        const headingSin = Math.sin(root.rotation.y);
+        const headingCos = Math.cos(root.rotation.y);
+        if (agent.data.modelType === 'wheeler') {
+          this.microEffects.spawnWheelTrack(root.position.x, root.position.z, root.rotation.y);
+          agent.trailTimer = 0.24;
+        } else if (agent.data.modelType === 'subfish') {
+          this.microEffects.spawnTailBubble(
+            root.position.x - headingSin * 0.85,
+            root.position.y + agent.parts.body.position.y - 0.04,
+            root.position.z - headingCos * 0.85
+          );
+          agent.trailTimer = randomInRange(0.38, 0.62);
+        } else if (agent.data.modelType === 'rabbit') {
+          agent.stepSide *= -1;
+          this.microEffects.spawnRabbitFootprint(
+            root.position.x - headingSin * 0.06,
+            root.position.z - headingCos * 0.06,
+            root.rotation.y,
+            agent.stepSide
+          );
+          if (Math.random() < 0.65) {
+            this.microEffects.spawnFootDust(
+              root.position.x - headingSin * 0.14,
+              root.position.z - headingCos * 0.14
+            );
+          }
+          agent.trailTimer = 0.28;
+        } else {
+          // canister（採集兵）：四隻細腳對角交替點地留下鉛筆點痕＋輕微小塵圈
+          agent.stepSide *= -1;
+          this.microEffects.spawnCanisterFootprint(
+            root.position.x,
+            root.position.z,
+            root.rotation.y,
+            agent.stepSide
+          );
+          if (Math.random() < 0.6) {
+            this.microEffects.spawnFootDust(
+              root.position.x - headingSin * 0.14,
+              root.position.z - headingCos * 0.14
+            );
+          }
+          agent.trailTimer = 0.3;
+        }
+      }
     }
   }
 
@@ -689,7 +896,31 @@ export class PlazaEngine {
     return null;
   }
 
+  getFocusMeta() {
+    if (!this.focusedAgent || this.robotOrder.length === 0) return null;
+    const idx = this.robotOrder.indexOf(this.focusedAgent.id);
+    return {
+      index: idx >= 0 ? idx + 1 : 1,
+      total: this.robotOrder.length,
+    };
+  }
+
+  focusAdjacentRobot(delta) {
+    if (this.robotOrder.length <= 1) return;
+    const currentId = this.focusedAgent?.id;
+    const currentIdx = currentId ? this.robotOrder.indexOf(currentId) : -1;
+    const nextIdx =
+      currentIdx >= 0
+        ? (currentIdx + delta + this.robotOrder.length) % this.robotOrder.length
+        : 0;
+    const nextAgent = this.robotAgents.get(this.robotOrder[nextIdx]);
+    if (nextAgent) {
+      this.focusRobot(nextAgent);
+    }
+  }
+
   focusRobot(agent) {
+    this._cancelGreeting(agent);
     if (this.focusedAgent && this.focusedAgent !== agent) {
       this.focusedAgent.state = 'walking';
       this._pickWaypoint(this.focusedAgent.root.position, this.focusedAgent.waypoint);
@@ -726,7 +957,7 @@ export class PlazaEngine {
     this._startCameraTransition(this._tmpTargetPos, this._tmpTargetLook);
 
     if (this.onFocusChange) {
-      this.onFocusChange(agent.data);
+      this.onFocusChange(agent.data, this.getFocusMeta());
     }
   }
 
@@ -740,7 +971,7 @@ export class PlazaEngine {
       this._startCameraTransition(DEFAULT_CAM_POS, DEFAULT_CAM_TARGET);
     }
     if (this.onFocusChange) {
-      this.onFocusChange(null);
+      this.onFocusChange(null, null);
     }
   }
 
@@ -822,6 +1053,9 @@ export class PlazaEngine {
     this._onResize = () => {
       const w = this.container.clientWidth || window.innerWidth;
       const h = this.container.clientHeight || window.innerHeight;
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      this.renderer.setPixelRatio(pixelRatio);
+      setHalftonePixelRatio(pixelRatio);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.outlineEffect.setSize(w, h);
@@ -875,8 +1109,10 @@ export class PlazaEngine {
         this.renderer.domElement.style.cursor = hit ? 'pointer' : 'grab';
       }
 
+      this._updateThemeTransition(dt);
       this._updateRobotAgents(dt, elapsed);
       this.garden.update(dt, elapsed, this.camera);
+      this.microEffects.update(dt, elapsed, this.camera);
 
       if (this.cameraTransition.active) {
         const t = Math.min(1, dt * 5.2);
@@ -926,7 +1162,9 @@ export class PlazaEngine {
     for (const d of this._plazaDisposables) {
       d.dispose();
     }
+    this.draftingOverlay?.dispose();
     this.garden.dispose();
+    this.microEffects?.dispose();
 
     this.renderer.dispose();
     if (dom.parentNode === this.container) {

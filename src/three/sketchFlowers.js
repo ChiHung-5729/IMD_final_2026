@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getSharedGeometry } from './toonSystem';
+import { getSharedGeometry, getToonResources } from './toonSystem';
 
 let cachedFlowerMaterials = null;
 let cachedBubbleTextures = null;
@@ -690,15 +690,20 @@ export function createSketchFlowerGarden() {
     });
   });
 
-  // --- 水底上浮鉛筆泡泡物件池（固定 28 顆循環複用，零每幀 GC） ---
+  // --- 水底上浮鉛筆泡泡物件池（固定 28 顆循環複用，夜間附帶微弱月光感） ---
+  const { nightGlowTex } = getToonResources();
   const BUBBLE_POOL_SIZE = 28;
   const bubbles = [];
   const bubbleDisposables = [];
+  const dayStrokeColor = new THREE.Color('#202024');
+  const nightFlowerColor = new THREE.Color('#E4E4E7');
+  const nightBubbleColor = new THREE.Color('#DCEAF4');
+  let currentNightFactor = 0;
 
   for (let i = 0; i < BUBBLE_POOL_SIZE; i++) {
     const mat = new THREE.MeshBasicMaterial({
       map: bubbleTextures[i % bubbleTextures.length],
-      color: '#202024',
+      color: dayStrokeColor.clone(),
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -707,13 +712,31 @@ export function createSketchFlowerGarden() {
     mat.userData.outlineParameters = { visible: false };
     bubbleDisposables.push(mat);
 
+    const haloMat = new THREE.MeshBasicMaterial({
+      map: nightGlowTex,
+      color: new THREE.Color('#C4E0FA'),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    haloMat.userData.outlineParameters = { visible: false };
+    bubbleDisposables.push(haloMat);
+
+    const holder = new THREE.Group();
+    const haloMesh = new THREE.Mesh(unitBubbleGeo, haloMat);
+    haloMesh.scale.setScalar(1.95);
+    haloMesh.position.z = -0.01;
     const mesh = new THREE.Mesh(unitBubbleGeo, mat);
-    mesh.visible = false;
-    gardenGroup.add(mesh);
+    holder.add(haloMesh, mesh);
+    holder.visible = false;
+    gardenGroup.add(holder);
 
     bubbles.push({
-      mesh,
+      mesh: holder,
       mat,
+      haloMat,
       active: false,
       age: 0,
       lifetime: 3.5,
@@ -846,17 +869,22 @@ export function createSketchFlowerGarden() {
       const baseScale = b.targetSize * sizeEnvelope;
       b.mesh.scale.set(baseScale * (1 + squish), baseScale * (1 - squish), 1);
       b.mat.opacity = opacity;
+      b.haloMat.opacity = currentNightFactor * 0.36 * opacity;
+    }
+  }
+
+  function setNightFactor(t) {
+    currentNightFactor = t;
+    for (const mat of Object.values(flowerMaterials)) {
+      mat.color.copy(dayStrokeColor).lerp(nightFlowerColor, t);
+    }
+    for (let i = 0; i < bubbles.length; i++) {
+      bubbles[i].mat.color.copy(dayStrokeColor).lerp(nightBubbleColor, t);
     }
   }
 
   function setTheme(isDark) {
-    const strokeHex = isDark ? '#E4E4E7' : '#202024';
-    for (const mat of Object.values(flowerMaterials)) {
-      mat.color.set(strokeHex);
-    }
-    for (let i = 0; i < bubbleDisposables.length; i++) {
-      bubbleDisposables[i].color.set(strokeHex);
-    }
+    setNightFactor(isDark ? 1 : 0);
   }
 
   function dispose() {
@@ -865,5 +893,5 @@ export function createSketchFlowerGarden() {
     }
   }
 
-  return { group: gardenGroup, obstacles: flowerObstacles, update, setTheme, dispose };
+  return { group: gardenGroup, obstacles: flowerObstacles, update, setTheme, setNightFactor, dispose };
 }

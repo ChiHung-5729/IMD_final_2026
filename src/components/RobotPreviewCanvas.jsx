@@ -3,7 +3,14 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
-import { OUTLINE_COLOR, updateRobotMaterialColor } from '../three/toonSystem';
+import {
+  INK_HEX,
+  OUTLINE_COLOR,
+  createHalftoneShadowMaterial,
+  setHalftonePixelRatio,
+  updateRobotMaterialColor,
+  updateRobotNightFactor,
+} from '../three/toonSystem';
 import { createRobotVisual } from '../three/robotModels';
 
 /**
@@ -50,7 +57,9 @@ export default function RobotPreviewCanvas({ modelType, color, isOpen, theme = '
     camera.lookAt(0, 0.88, 0);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.setPixelRatio(pixelRatio);
+    setHalftonePixelRatio(pixelRatio);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.shadowMap.enabled = true;
@@ -70,6 +79,7 @@ export default function RobotPreviewCanvas({ modelType, color, isOpen, theme = '
     light.position.set(-4.5, 7, 5);
     light.castShadow = true;
     light.shadow.mapSize.set(512, 512);
+    light.shadow.radius = 3.0;
     scene.add(light);
 
     const floorGeo = new THREE.CircleGeometry(1.45, 32);
@@ -79,8 +89,11 @@ export default function RobotPreviewCanvas({ modelType, color, isOpen, theme = '
     floor.rotation.x = -Math.PI / 2;
     scene.add(floor);
 
-    const shadowMat = new THREE.ShadowMaterial({ color: '#000000', opacity: 0.2 });
-    shadowMat.userData.outlineParameters = { visible: false };
+    const shadowMat = createHalftoneShadowMaterial({
+      color: INK_HEX,
+      opacity: 0.56,
+      dotSize: 3.8,
+    });
     const shadow = new THREE.Mesh(floorGeo, shadowMat);
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.003;
@@ -163,6 +176,7 @@ export default function RobotPreviewCanvas({ modelType, color, isOpen, theme = '
     const built = createRobotVisual(modelType, st.color);
     built.root.position.y = built.baseHoverY || 0;
     built.root.rotation.y = st.yaw;
+    updateRobotNightFactor(built.materials, theme === 'night' ? 1 : 0);
     st.scene.add(built.root);
     st.robot = built;
   }, [modelType]);
@@ -183,8 +197,8 @@ export default function RobotPreviewCanvas({ modelType, color, isOpen, theme = '
     if (isDark) {
       st.scene.background.set('#222225');
       st.floorMat.color.set('#2E2E32');
-      st.shadowMat.color.set('#000000');
-      st.shadowMat.opacity = 0.42;
+      st.shadowMat.color.set('#09090B');
+      st.shadowMat.opacity = 0.8;
       st.ambientLight.color.set('#D4D4D8');
       st.ambientLight.intensity = 0.48;
       st.dirLight.color.set('#F4F4F5');
@@ -192,12 +206,15 @@ export default function RobotPreviewCanvas({ modelType, color, isOpen, theme = '
     } else {
       st.scene.background.set('#D6D6D6');
       st.floorMat.color.set('#EAEAEA');
-      st.shadowMat.color.set('#000000');
-      st.shadowMat.opacity = 0.2;
+      st.shadowMat.color.set(INK_HEX);
+      st.shadowMat.opacity = 0.56;
       st.ambientLight.color.set('#FFFFFF');
       st.ambientLight.intensity = 0.56;
       st.dirLight.color.set('#FFFFFF');
       st.dirLight.intensity = 1.65;
+    }
+    if (st.robot) {
+      updateRobotNightFactor(st.robot.materials, isDark ? 1 : 0);
     }
   }, [theme]);
 

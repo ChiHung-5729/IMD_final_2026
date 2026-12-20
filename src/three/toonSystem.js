@@ -7,6 +7,17 @@ export const OUTLINE_COLOR = [0.008, 0.008, 0.01];
 let cachedResources = null;
 const geometryPool = new Map();
 
+const halftoneUniforms = {
+  uPixelRatio: { value: 1.0 },
+};
+
+/**
+ * 同步目前渲染器的 DevicePixelRatio，讓網點陰影在不同解析度螢幕下維持一致視覺密度
+ */
+export function setHalftonePixelRatio(pixelRatio) {
+  halftoneUniforms.uPixelRatio.value = Math.max(1.0, pixelRatio || 1.0);
+}
+
 /**
  * 共用幾何體快取池（所有同款機器人共用 GPU BufferGeometry，大幅降低記憶體與建置開銷）
  */
@@ -57,6 +68,27 @@ function createCanvasInkTexture(width, height, drawFn) {
   return tex;
 }
 
+function createNightGlowTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const cx = size / 2;
+  const grad = ctx.createRadialGradient(cx, cx, 0, cx, cx, cx);
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.28, 'rgba(255, 255, 255, 0.65)');
+  grad.addColorStop(0.62, 'rgba(255, 255, 255, 0.16)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function drawRivetRow(ctx, x1, y1, x2, y2, count, radius = 3.2) {
   for (let i = 0; i < count; i++) {
     const t = count === 1 ? 0.5 : i / (count - 1);
@@ -75,6 +107,7 @@ export function getToonResources() {
   if (cachedResources) return cachedResources;
 
   const gradientMap = createTwoStepToonGradientMap();
+  const nightGlowTex = createNightGlowTexture();
   const inkLineMat = new THREE.LineBasicMaterial({ color: INK_HEX });
   const inkSolidMat = new THREE.MeshBasicMaterial({ color: INK_HEX });
   inkSolidMat.userData.outlineParameters = { visible: false };
@@ -265,17 +298,58 @@ export function getToonResources() {
     }),
   };
 
-  cachedResources = { gradientMap, inkLineMat, inkSolidMat, panelTextures };
+  cachedResources = { gradientMap, nightGlowTex, inkLineMat, inkSolidMat, panelTextures };
   return cachedResources;
 }
 
-export function createToonMaterial(colorHex, { outlineThickness = 0.0046, map = null } = {}) {
+export function createToonMaterial(
+  colorHex,
+  { outlineThickness = 0.0046, map = null, dotSize = 3.4 } = {}
+) {
   const { gradientMap } = getToonResources();
   const mat = new THREE.MeshToonMaterial({
     color: new THREE.Color(colorHex),
     gradientMap,
     map,
   });
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uHalftonePixelRatio = halftoneUniforms.uPixelRatio;
+    shader.uniforms.uHalftoneDotSize = { value: dotSize };
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <gradientmap_pars_fragment>',
+      `
+      uniform float uHalftonePixelRatio;
+      uniform float uHalftoneDotSize;
+
+      vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
+        float dotNL = dot( normal, lightDirection );
+        float shadowAmt = smoothstep( 0.14, -0.34, dotNL );
+
+        float cellPx = max( 1.0, uHalftoneDotSize * uHalftonePixelRatio );
+        vec2 p = gl_FragCoord.xy / cellPx;
+        vec2 rot = vec2(
+          p.x * 0.70710678 - p.y * 0.70710678,
+          p.x * 0.70710678 + p.y * 0.70710678
+        );
+        vec2 cell = fract( rot ) - 0.5;
+        float dist = length( cell );
+
+        float dotRadius = sqrt( shadowAmt ) * 0.36;
+        float aa = clamp( 0.75 / cellPx, 0.025, 0.15 );
+        float dotMask = ( shadowAmt > 0.02 )
+          ? ( 1.0 - smoothstep( dotRadius - aa, dotRadius + aa, dist ) )
+          : 0.0;
+
+        float baseShade = mix( 1.0, 0.76, smoothstep( 0.04, -0.18, dotNL ) );
+        float shade = mix( baseShade, 0.08, dotMask );
+        return vec3( shade );
+      }
+      `
+    );
+  };
+  mat.customProgramCacheKey = () => `halftone-toon-${dotSize}`;
+
   mat.userData.baseOutlineThickness = outlineThickness;
   mat.userData.outlineParameters = {
     thickness: outlineThickness,
@@ -283,6 +357,52 @@ export function createToonMaterial(colorHex, { outlineThickness = 0.0046, map = 
     alpha: 1.0,
     visible: outlineThickness > 0,
   };
+  return mat;
+}
+
+/**
+ * 地板網點投影材質：將 ShadowMaterial 轉為 45° 印刷網點（邊緣柔影自動縮成細小網點）
+ */
+export function createHalftoneShadowMaterial({
+  color = INK_HEX,
+  opacity = 0.56,
+  dotSize = 4.0,
+} = {}) {
+  const mat = new THREE.ShadowMaterial({ color, opacity });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uHalftonePixelRatio = halftoneUniforms.uPixelRatio;
+    shader.uniforms.uHalftoneDotSize = { value: dotSize };
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        'uniform float opacity;',
+        `uniform float opacity;
+        uniform float uHalftonePixelRatio;
+        uniform float uHalftoneDotSize;`
+      )
+      .replace(
+        'gl_FragColor = vec4( color, opacity * ( 1.0 - getShadowMask() ) );',
+        `float shadowAmt = clamp( 1.0 - getShadowMask(), 0.0, 1.0 );
+        float cellPx = max( 1.0, uHalftoneDotSize * uHalftonePixelRatio );
+        vec2 p = gl_FragCoord.xy / cellPx;
+        vec2 rot = vec2(
+          p.x * 0.70710678 - p.y * 0.70710678,
+          p.x * 0.70710678 + p.y * 0.70710678
+        );
+        vec2 cell = fract( rot ) - 0.5;
+        float dist = length( cell );
+
+        float dotRadius = sqrt( shadowAmt ) * 0.36;
+        float aa = clamp( 0.75 / cellPx, 0.025, 0.15 );
+        float dotMask = ( shadowAmt > 0.02 )
+          ? ( 1.0 - smoothstep( dotRadius - aa, dotRadius + aa, dist ) )
+          : 0.0;
+
+        gl_FragColor = vec4( color, opacity * dotMask );`
+      );
+  };
+  mat.customProgramCacheKey = () => `halftone-shadow-${dotSize}`;
+  mat.userData.outlineParameters = { visible: false };
   return mat;
 }
 
@@ -294,7 +414,21 @@ export function computeShadeColor(hex) {
   return c;
 }
 
+export function computeGlowColor(hex) {
+  const c = new THREE.Color(hex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  // 極低彩度（如米白／灰）改以柔和暖象牙光呈現；有色機身則呈現高明度柔和同色微光
+  if (hsl.s < 0.08) {
+    c.set('#FFF4D6');
+  } else {
+    c.setHSL(hsl.h, Math.min(0.95, Math.max(0.55, hsl.s * 1.15)), 0.78);
+  }
+  return c;
+}
+
 export function createRobotMaterials(mainColorHex) {
+  const { nightGlowTex } = getToonResources();
   const mainList = [];
   const shadeList = [];
   const allOwned = [];
@@ -316,11 +450,37 @@ export function createRobotMaterials(mainColorHex) {
     return m;
   };
 
+  const glowCol = computeGlowColor(mainColorHex);
+  const glowCore = track(
+    new THREE.MeshBasicMaterial({
+      color: glowCol,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    })
+  );
+  glowCore.visible = false;
+  glowCore.userData.outlineParameters = { visible: false };
+
+  const glowHalo = track(
+    new THREE.SpriteMaterial({
+      map: nightGlowTex,
+      color: glowCol,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  glowHalo.visible = false;
+
   return {
     main: makeMain(null, 0.0048),
     shade: makeShade(null, 0.0044),
     dark: track(createToonMaterial('#23262C', { outlineThickness: 0.0036 })),
     light: track(createToonMaterial('#F4F4F5', { outlineThickness: 0.0018 })),
+    glowCore,
+    glowHalo,
     makeMain,
     makeShade,
     mainList,
@@ -330,6 +490,21 @@ export function createRobotMaterials(mainColorHex) {
       for (const m of allOwned) m.dispose();
     },
   };
+}
+
+/**
+ * 同步夜間模式微光強度（0 = 白天完全關閉零開銷，1 = 夜間柔和點亮鏡頭與天線微光）
+ */
+export function updateRobotNightFactor(materials, nightFactor) {
+  const active = nightFactor > 0.015;
+  if (materials.glowCore) {
+    materials.glowCore.visible = active;
+    materials.glowCore.opacity = active ? nightFactor * 0.92 : 0;
+  }
+  if (materials.glowHalo) {
+    materials.glowHalo.visible = active;
+    materials.glowHalo.opacity = active ? nightFactor * 0.54 : 0;
+  }
 }
 
 /**
@@ -348,8 +523,11 @@ export function updateRobotOutlineScale(materials, factor) {
 
 export function updateRobotMaterialColor(materials, mainColorHex) {
   const shadeCol = computeShadeColor(mainColorHex);
+  const glowCol = computeGlowColor(mainColorHex);
   for (const m of materials.mainList) m.color.set(mainColorHex);
   for (const m of materials.shadeList) m.color.copy(shadeCol);
+  if (materials.glowCore) materials.glowCore.color.copy(glowCol);
+  if (materials.glowHalo) materials.glowHalo.color.copy(glowCol);
 }
 
 export function addEdgeInkLines(mesh, cacheKey, thresholdAngle = 22) {

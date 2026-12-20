@@ -12,7 +12,7 @@ const DESKTOP_H = 720;
  * - 下方卡片：等寬 16:9 網頁即時預覽視窗（1280x720 等比例縮放）＋「前往完整作品」按鈕
  * - 關閉或取消聚焦時立即將 iframe.src 清空為 "about:blank" 釋放背景效能
  */
-export default function SpeechBubble({ robot, onClose }) {
+export default function SpeechBubble({ robot, focusMeta, onPrev, onNext, onClose }) {
   const frameWrapRef = useRef(null);
   const iframeRef = useRef(null);
 
@@ -65,6 +65,7 @@ export default function SpeechBubble({ robot, onClose }) {
   }, []);
 
   const isOpen = Boolean(robot);
+  const canNavigate = Boolean(focusMeta && focusMeta.total > 1);
 
   return (
     <div
@@ -87,14 +88,41 @@ export default function SpeechBubble({ robot, onClose }) {
               {MODEL_LABELS[robot?.modelType] || '展示機器人'}
             </span>
           </div>
-          <button
-            className="btn-icon-close"
-            type="button"
-            aria-label="關閉作品介紹與預覽"
-            onClick={onClose}
-          >
-            ✕
-          </button>
+          <div className="bubble-top-actions">
+            {canNavigate && (
+              <div className="bubble-nav-group" role="group" aria-label="切換瀏覽作品">
+                <button
+                  className="btn-icon-nav"
+                  type="button"
+                  aria-label="上一位作品（左方向鍵）"
+                  title="上一位作品 (←)"
+                  onClick={onPrev}
+                >
+                  ←
+                </button>
+                <span className="bubble-nav-counter" aria-live="polite">
+                  {focusMeta.index}/{focusMeta.total}
+                </span>
+                <button
+                  className="btn-icon-nav"
+                  type="button"
+                  aria-label="下一位作品（右方向鍵）"
+                  title="下一位作品 (→)"
+                  onClick={onNext}
+                >
+                  →
+                </button>
+              </div>
+            )}
+            <button
+              className="btn-icon-close"
+              type="button"
+              aria-label="關閉作品介紹與預覽"
+              onClick={onClose}
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         <h2 id="bubble-title" className="bubble-title">
