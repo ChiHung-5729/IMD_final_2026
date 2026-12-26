@@ -7,6 +7,8 @@ import CreatorDrawer from './CreatorDrawer';
 import SpeechBubble from './SpeechBubble';
 
 const THEME_STORAGE_KEY = 'showcase_plaza_theme_v1';
+// 暫時隱藏「＋ 新增我的作品機器人」按鈕與新增抽屜；之後要重新開放時改成 true 即可
+const ALLOW_CREATE_ROBOT = false;
 
 export default function ShowcasePlaza() {
   const canvasWrapRef = useRef(null);
@@ -281,15 +283,17 @@ export default function ShowcasePlaza() {
           <span>{theme === 'night' ? '白天模式' : '夜間模式'}</span>
         </button>
 
-        <button
-          className="btn-primary"
-          type="button"
-          aria-expanded={drawerOpen}
-          aria-controls="creator-drawer"
-          onClick={() => setDrawerOpen((prev) => !prev)}
-        >
-          ＋ 新增我的作品機器人
-        </button>
+        {ALLOW_CREATE_ROBOT && (
+          <button
+            className="btn-primary"
+            type="button"
+            aria-expanded={drawerOpen}
+            aria-controls="creator-drawer"
+            onClick={() => setDrawerOpen((prev) => !prev)}
+          >
+            ＋ 新增我的作品機器人
+          </button>
+        )}
       </div>
 
       <footer className="hud-hint" aria-hidden="true">
@@ -329,12 +333,14 @@ export default function ShowcasePlaza() {
         onClose={handleCloseBubble}
       />
 
-      <CreatorDrawer
-        isOpen={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        onCreate={handleCreateRobot}
-        theme={theme}
-      />
+      {ALLOW_CREATE_ROBOT && (
+        <CreatorDrawer
+          isOpen={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          onCreate={handleCreateRobot}
+          theme={theme}
+        />
+      )}
 
       {toastMessage && (
         <div className="toast" role="status" aria-live="polite">
